@@ -38,6 +38,9 @@ export default function Seller(){
  const [orderBusy,setOrderBusy]=useState(''); const [orderMsg,setOrderMsg]=useState(''); const [orderErr,setOrderErr]=useState('');
  type SellerReport = { totals:{revenue:number;orderCount:number;paidOrderCount:number;unitsSold:number}; daily:{date:string;revenue:number;orders:number}[]; monthly:{month:string;revenue:number;orders:number}[]; topProducts:{title:string;revenue:number;qty:number}[] };
  const [sellerReport,setSellerReport]=useState<SellerReport|null>(null);
+ // Payouts (real mode only): what the admin owes this shop and what was paid.
+ type SellerPayout = { summary:{ shop_id:string; shop_name:string; gross:number; refunded:number; platform_fee:number; platform_fee_percent:number; paid_out:number; pending_payouts:number; net_payable:number; paid_order_count:number; pending_order_count:number }|null; payouts:{ id:string; amount:number; period_start:string|null; period_end:string|null; status:string; reference:string|null; admin_note:string|null; paid_at:string|null; created_at:string }[] };
+ const [sellerPayouts,setSellerPayouts]=useState<SellerPayout|null>(null);
  // Per-product stock / price edit (real mode only).
  const [editDrafts,setEditDrafts]=useState<Record<string,{stock:string;price:string}>>({});
  const [editBusy,setEditBusy]=useState(''); const [editMsg,setEditMsg]=useState('');
@@ -68,6 +71,8 @@ export default function Seller(){
      }
      const repRes = await fetch('/api/seller/report').then(r=>r.json()).catch(()=>null);
      if(repRes && repRes.totals) setSellerReport(repRes);
+     const payRes = await fetch('/api/seller/payouts').then(r=>r.json()).catch(()=>null);
+     if(payRes && !payRes.error) setSellerPayouts(payRes);
    }catch(e:any){ setErr(e.message||'Could not load your listings'); }
    setLoading(false);
  })(); },[]);
@@ -311,4 +316,12 @@ export default function Seller(){
    {sellerReport.monthly.filter(m=>m.orders>0).length===0 ? <p className="text-sm text-gray-500 mt-1">No paid sales in the last 6 months yet.</p> : <div className="space-y-1 mt-2">{sellerReport.monthly.filter(m=>m.orders>0).map(m=><div key={m.month} className="bg-white rounded-xl border px-3 py-2 flex justify-between text-sm"><span>{m.month} · {m.orders} order{m.orders>1?'s':''}</span><b>{money(m.revenue)}</b></div>)}</div>}
    <h3 className="font-semibold text-sm mt-4">Top products</h3>
    {sellerReport.topProducts.length===0 ? <p className="text-sm text-gray-500 mt-1">No paid sales yet.</p> : <div className="space-y-1 mt-2">{sellerReport.topProducts.map((p,i)=><div key={p.title} className="bg-white rounded-xl border px-3 py-2 flex justify-between text-sm"><span>{i+1}. {p.title} · {p.qty} sold</span><b>{money(p.revenue)}</b></div>)}</div>}
+ </div>}
+ <h2 className="font-bold mt-5">Payouts 💸</h2>
+ {realMode===false && <p className="text-sm text-gray-500 mt-1">Sign in to see your payouts.</p>}
+ {realMode && sellerPayouts?.summary && <div>
+   <div className="grid grid-cols-2 gap-2 mt-2">{[[money(sellerPayouts.summary.gross),'Gross (paid orders)'],[money(sellerPayouts.summary.refunded),'Refunded'],[money(sellerPayouts.summary.paid_out),'Already paid'],[money(sellerPayouts.summary.net_payable),'Net payable']].map(([v,l])=><div key={l as string} className="bg-white rounded-2xl border p-3 text-center"><p className="font-bold text-sm">{v}</p><p className="text-[11px] text-gray-500">{l}</p></div>)}</div>
+   <p className="text-xs text-gray-500 mt-2">Platform fee is ₹0 — CreateNest charges sellers no platform fee. The admin pays you by bank/UPI and records it here; payouts never move money inside the app.{sellerPayouts.summary.pending_payouts>0?` ${money(sellerPayouts.summary.pending_payouts)} is recorded as pending.`:''}</p>
+   <h3 className="font-semibold text-sm mt-4">Payout history</h3>
+   {sellerPayouts.payouts.length===0 ? <p className="text-sm text-gray-500 mt-1">No payouts recorded yet — when the admin pays you, it will show here.</p> : <div className="space-y-1 mt-2">{sellerPayouts.payouts.map(p=><div key={p.id} className="bg-white rounded-xl border px-3 py-2"><div className="flex justify-between text-sm"><span className="font-medium">{money(p.amount)}</span><span className={`text-xs px-2 py-0.5 rounded-full ${p.status==='paid'?'bg-green-100 text-green-800':'bg-amber-100 text-amber-800'}`}>{p.status}</span></div><p className="text-xs text-gray-500 mt-1">{p.period_start||p.period_end?`${p.period_start||''}${p.period_end?` → ${p.period_end}`:''} · `:''}{p.reference?`Ref: ${p.reference} · `:''}{new Date(p.created_at).toLocaleDateString()}</p>{p.admin_note && <p className="text-xs text-gray-600">{p.admin_note}</p>}</div>)}</div>}
  </div>}</main>; }

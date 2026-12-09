@@ -11,26 +11,30 @@ type Refund = { id:string; order_id:string; buyer_id:string; buyer_email:string|
 type Report = { totals:{totalRevenue:number;orderCount:number;paidOrderCount:number;refundedAmount:number;refundedOrderCount:number}; daily:{date:string;revenue:number;orders:number}[]; topProducts:{title:string;revenue:number;qty:number}[]; topShops:{shop_id:string;shop_name:string;revenue:number}[] };
 type AdminUser = { id:string; email:string; full_name:string|null; role:string; is_suspended:boolean; created_at:string };
 type Coupon = { id:string; code:string; discount_type:string; discount_value:number; min_order_amount:number; max_discount_amount:number|null; usage_limit:number|null; used_count:number; valid_from:string|null; valid_until:string|null; is_active:boolean; created_at:string };
+type PayoutShop = { shop_id:string; shop_name:string; owner_id:string; owner_email:string|null; gross:number; refunded:number; platform_fee:number; platform_fee_percent:number; paid_out:number; pending_payouts:number; net_payable:number; paid_order_count:number; pending_order_count:number };
+type Payout = { id:string; shop_id:string; shop_name:string|null; amount:number; period_start:string|null; period_end:string|null; status:string; reference:string|null; admin_note:string|null; paid_at:string|null; created_at:string };
 const OWNER_EMAIL = 'kraj721116@gmail.com';
 const ORDER_STATUSES = ['pending_payment','paid','processing','shipped','delivered','cancelled','refunded'];
 export default function Admin(){
- const [tab,setTab]=useState<'overview'|'products'|'sellers'|'payments'|'kyc'|'categories'|'coupons'|'orders'|'refunds'|'reports'|'users'|'settings'>('overview');
+ const [tab,setTab]=useState<'overview'|'products'|'sellers'|'payments'|'kyc'|'categories'|'coupons'|'orders'|'refunds'|'reports'|'users'|'settings'|'payouts'>('overview');
  const [products,setProducts]=useState<AdminProduct[]>([]); const [shops,setShops]=useState<AdminShop[]>([]);
  const [payments,setPayments]=useState<AdminPayment[]>([]); const [kycList,setKycList]=useState<KycRecord[]>([]); const [stats,setStats]=useState<Stats|null>(null);
  const [categories,setCategories]=useState<Category[]>([]); const [orders,setOrders]=useState<AdminOrder[]>([]);
  const [refunds,setRefunds]=useState<Refund[]>([]); const [report,setReport]=useState<Report|null>(null);
  const [users,setUsers]=useState<AdminUser[]>([]); const [coupons,setCoupons]=useState<Coupon[]>([]); const [orderFilter,setOrderFilter]=useState('all');
+ const [payoutShops,setPayoutShops]=useState<PayoutShop[]>([]); const [payouts,setPayouts]=useState<Payout[]>([]);
+ const [payShopId,setPayShopId]=useState(''); const [payAmount,setPayAmount]=useState(''); const [payRef,setPayRef]=useState(''); const [payNote,setPayNote]=useState(''); const [payStatus,setPayStatus]=useState<'paid'|'pending'>('paid'); const [payFrom,setPayFrom]=useState(''); const [payTo,setPayTo]=useState('');
  const [catName,setCatName]=useState(''); const [catIcon,setCatIcon]=useState('🛍️');
  const [cpCode,setCpCode]=useState(''); const [cpType,setCpType]=useState<'percent'|'fixed'>('percent'); const [cpValue,setCpValue]=useState(''); const [cpMin,setCpMin]=useState(''); const [cpMax,setCpMax]=useState(''); const [cpLimit,setCpLimit]=useState(''); const [cpFrom,setCpFrom]=useState(''); const [cpUntil,setCpUntil]=useState('');
  const [stSite,setStSite]=useState('CreateNest'); const [stEmail,setStEmail]=useState('support@createnest.in'); const [stShip,setStShip]=useState('0'); const [stFree,setStFree]=useState('0'); const [stMin,setStMin]=useState('0'); const [stFee,setStFee]=useState('0');
  const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [notice,setNotice]=useState('');
  const load = async ()=>{
    try{
-     const [res, payRes, kycRes, catRes, ordRes, refRes, repRes, usrRes, cpRes, stRes] = await Promise.all([
+     const [res, payRes, kycRes, catRes, ordRes, refRes, repRes, usrRes, cpRes, stRes, poRes] = await Promise.all([
        fetch('/api/admin/products'), fetch('/api/admin/payments/verify'), fetch('/api/admin/kyc'),
        fetch('/api/admin/categories'), fetch('/api/admin/orders'), fetch('/api/admin/refunds'),
        fetch('/api/admin/reports'), fetch('/api/admin/users'), fetch('/api/admin/coupons'),
-       fetch('/api/admin/settings'),
+       fetch('/api/admin/settings'), fetch('/api/admin/payouts'),
      ]);
      const data = await res.json();
      if(!res.ok) throw new Error(data.error||'Could not load admin data');
@@ -53,6 +57,8 @@ export default function Admin(){
      if(cpRes.ok) setCoupons(cpData.coupons||[]);
      const stData = await stRes.json();
      if(stRes.ok && stData.settings){ const s=stData.settings; setStSite(s.site_name||'CreateNest'); setStEmail(s.support_email||'support@createnest.in'); setStShip(String(s.default_shipping_fee ?? '0')); setStFree(String(s.free_delivery_above ?? '0')); setStMin(String(s.min_order_amount ?? '0')); setStFee(String(s.platform_fee_percent ?? '0')); }
+     const poData = await poRes.json();
+     if(poRes.ok){ setPayoutShops(poData.shops||[]); setPayouts(poData.payouts||[]); }
    }catch(e:any){ setError(e.message||'Could not load admin data'); }
    setLoading(false);
  };
@@ -202,12 +208,28 @@ export default function Admin(){
    if(!res.ok){ setError(data.error||'Could not save settings'); return; }
    setNotice('Settings saved — checkout and the header/footer use the new values.');
  };
+ // Record a payout: money is NOT moved here. The admin pays the seller by
+ // bank/UPI first, then records it here with the transaction reference. The
+ // server re-checks the amount against the shop's net payable, so a stale
+ // form can never over-record.
+ const recordPayout = async ()=>{
+   setNotice(''); setError('');
+   if(!payShopId){ setError('Choose a shop first.'); return; }
+   if(!confirm('Only tap OK if you have ALREADY paid this seller by bank/UPI. This records the payout — it does not move any money. Continue?')) return;
+   const res = await fetch('/api/admin/payouts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({shop_id:payShopId, amount:Number(payAmount), period_start:payFrom||undefined, period_end:payTo||undefined, reference:payRef, admin_note:payNote, status:payStatus})});
+   const data = await res.json();
+   if(!res.ok){ setError(data.error||'Could not record payout'); return; }
+   const r = await fetch('/api/admin/payouts').then(x=>x.json()).catch(()=>null);
+   if(r && r.shops){ setPayoutShops(r.shops); setPayouts(r.payouts||[]); }
+   setPayShopId(''); setPayAmount(''); setPayRef(''); setPayNote(''); setPayFrom(''); setPayTo('');
+   setNotice(`Payout of ${money(data.payout.amount)} recorded for ${data.shop_name||'the shop'}. Net payable is now ${money(data.net_payable)}.`);
+ };
  const pending = products.filter(p=>p.status==='pending');
  const pendingKyc = kycList.filter(k=>k.status==='pending');
  const pendingRefunds = refunds.filter(r=>r.status==='requested');
  const shownOrders = orderFilter==='all' ? orders : orders.filter(o=>o.status===orderFilter);
  const isVerifiedSeller = (owner_id:string)=> kycList.some(k=>k.user_id===owner_id && k.status==='approved');
- const tabs = ['overview','products','sellers','payments','kyc','categories','coupons','orders','refunds','reports','users','settings'] as const;
+ const tabs = ['overview','products','sellers','payments','kyc','categories','coupons','orders','refunds','reports','users','settings','payouts'] as const;
  return <main className="px-4 pt-4"><h1 className="font-bold text-xl">Admin dashboard 🛡️</h1><p className="text-xs text-red-600 mt-1">Restricted area — admin only (server-guarded by middleware and API role checks).</p>
  {loading && <p className="text-sm text-gray-500 mt-3">Loading live data from Supabase…</p>}
  {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-3">{error}</p>}
@@ -270,6 +292,28 @@ export default function Admin(){
    {users.length===0 && !loading && <p className="text-sm text-gray-500">No users yet.</p>}
    <div className="overflow-x-auto"><div className="bg-white rounded-2xl border min-w-[560px]">{users.map(u=><div key={u.id} className="flex justify-between items-center px-3 py-2 border-b last:border-b-0 gap-2"><div className="min-w-0"><p className="text-sm font-medium truncate">{u.email} {u.email===OWNER_EMAIL && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Owner</span>}</p><p className="text-xs text-gray-500">{u.full_name||'—'} · {u.role}{u.is_suspended?' · 🚫 Suspended':''} · Joined {new Date(u.created_at).toLocaleDateString()}</p></div>{u.email===OWNER_EMAIL ? <span className="text-[11px] text-gray-400 shrink-0">Cannot suspend</span> : <button onClick={()=>toggleSuspend(u)} className={`text-xs px-3 py-2 rounded-full shrink-0 ${u.is_suspended?'bg-green-600 text-white':'bg-red-600 text-white'}`}>{u.is_suspended?'Unsuspend':'Suspend'}</button>}</div>)}</div></div>
    <p className="text-[11px] text-gray-400">Suspending blocks a user from listing products, submitting KYC and opening the admin area. Roles can never be changed from here — only the owner is admin.</p>
+ </div>}
+ {tab==='payouts'&&<div className="mt-3 space-y-3">
+   <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">Payouts are recorded here only — pay the seller by bank/UPI first, then record it here with the transaction reference. This page never moves money. Platform fee is 0% — CreateNest charges sellers no platform fee, so net payable is gross paid revenue minus refunds minus what was already paid out.</p>
+   {payoutShops.length===0 && !loading && <p className="text-sm text-gray-500">No shops yet.</p>}
+   <div className="overflow-x-auto"><div className="bg-white rounded-2xl border min-w-[560px]">{payoutShops.map(s=><div key={s.shop_id} className="px-3 py-3 border-b last:border-b-0">
+     <div className="flex justify-between items-start gap-2"><div className="min-w-0"><p className="text-sm font-medium">{s.shop_name}</p><p className="text-xs text-gray-500">{s.owner_email||'—'} · {s.paid_order_count} paid order{s.paid_order_count!==1?'s':''}{s.pending_order_count>0?` · ${s.pending_order_count} awaiting payment`:''}</p></div><p className="font-bold text-sm shrink-0">{money(s.net_payable)}</p></div>
+     <p className="text-xs text-gray-500 mt-1">Gross {money(s.gross)} − Refunded {money(s.refunded)} − Platform fee {money(s.platform_fee)} − Already paid {money(s.paid_out)}{s.pending_payouts>0?` · ${money(s.pending_payouts)} pending`:''} = Net payable {money(s.net_payable)}</p>
+     <button disabled={s.net_payable<=0} onClick={()=>{ setPayShopId(s.shop_id); setPayAmount(String(s.net_payable)); }} className="mt-2 text-xs bg-nest-600 text-white px-3 py-2 rounded-full disabled:opacity-50">Record payout</button>
+   </div>)}</div></div>
+   {payShopId && <div className="bg-white rounded-2xl border p-3 space-y-2">
+     <p className="text-sm font-medium">Record a payout — {payoutShops.find(s=>s.shop_id===payShopId)?.shop_name}</p>
+     <label className="block text-xs text-gray-500">Amount (₹) — prefilled with the net payable<input value={payAmount} onChange={e=>setPayAmount(e.target.value)} inputMode="decimal" className="w-full border rounded-full px-3 py-2 text-sm mt-1 text-gray-900 bg-white" /></label>
+     <div className="flex gap-2">
+       <label className="flex-1 text-xs text-gray-500">Period from<input type="date" value={payFrom} onChange={e=>setPayFrom(e.target.value)} className="w-full border rounded-full px-3 py-2 text-sm mt-1 bg-white" /></label>
+       <label className="flex-1 text-xs text-gray-500">Period to<input type="date" value={payTo} onChange={e=>setPayTo(e.target.value)} className="w-full border rounded-full px-3 py-2 text-sm mt-1 bg-white" /></label>
+     </div>
+     <label className="block text-xs text-gray-500">Transaction reference (UPI / bank txn id)<input value={payRef} onChange={e=>setPayRef(e.target.value)} placeholder="e.g. UPI txn id" className="w-full border rounded-full px-3 py-2 text-sm mt-1 text-gray-900 bg-white" /></label>
+     <label className="block text-xs text-gray-500">Note (optional)<input value={payNote} onChange={e=>setPayNote(e.target.value)} placeholder="e.g. Paid for October sales" className="w-full border rounded-full px-3 py-2 text-sm mt-1 text-gray-900 bg-white" /></label>
+     <label className="block text-xs text-gray-500">Status<select value={payStatus} onChange={e=>setPayStatus(e.target.value as 'paid'|'pending')} className="w-full border rounded-full px-3 py-2 text-sm mt-1 bg-white"><option value="paid">Paid — money already sent</option><option value="pending">Pending — promised, not yet sent</option></select></label>
+     <div className="flex gap-2"><button onClick={recordPayout} className="flex-1 bg-nest-600 text-white text-sm px-4 py-2.5 rounded-full">Record payout</button><button onClick={()=>{ setPayShopId(''); setPayAmount(''); }} className="border text-sm px-4 py-2.5 rounded-full">Cancel</button></div>
+   </div>}
+   <div className="bg-white rounded-2xl border p-3"><p className="text-sm font-medium">Payout history</p>{payouts.length===0 ? <p className="text-xs text-gray-500 mt-1">No payouts recorded yet.</p> : <div className="overflow-x-auto mt-2"><table className="text-xs w-full min-w-[520px]"><thead><tr className="text-left text-gray-500"><th className="py-1 pr-2">Shop</th><th className="py-1 pr-2">Amount</th><th className="py-1 pr-2">Status</th><th className="py-1 pr-2">Period</th><th className="py-1 pr-2">Reference</th><th className="py-1">Date</th></tr></thead><tbody>{payouts.map(p=><tr key={p.id} className="border-t"><td className="py-1 pr-2">{p.shop_name||'—'}</td><td className="py-1 pr-2">{money(p.amount)}</td><td className="py-1 pr-2">{p.status}</td><td className="py-1 pr-2">{p.period_start||p.period_end ? `${p.period_start||''}${p.period_end?` → ${p.period_end}`:''}` : '—'}</td><td className="py-1 pr-2">{p.reference||'—'}</td><td className="py-1">{new Date(p.created_at).toLocaleDateString()}</td></tr>)}</tbody></table></div>}</div>
  </div>}
  {tab==='settings'&&<div className="mt-3 space-y-2">
    <div className="bg-white rounded-2xl border p-3 space-y-2">
