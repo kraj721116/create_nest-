@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react'; import { useRouter } from 'next/navigation'; import { useStore } from '@/store/useStore'; import { enrich } from '@/data/seed'; import { money } from '@/lib/format'; import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { fetchLiveProducts, resolveProduct } from '@/lib/live-products';
+import { GSTIN_RE } from '@/lib/kyc';
 import type { Product } from '@/lib/types';
 
 // Razorpay Checkout is loaded dynamically only when the public key is set.
@@ -22,6 +23,7 @@ export default function Checkout(){
   const cart=useStore(s=>s.cart); const clear=useStore(s=>s.clearCart); const addOrder=useStore(s=>s.addOrder); const user=useStore(s=>s.user);
   const [name,setName]=useState(user?.name||''); const [phone,setPhone]=useState(''); const [addr,setAddr]=useState(''); const [city,setCity]=useState(''); const [method,setMethod]=useState<'manual'|'upi'|'card'>('manual'); const [done,setDone]=useState<any>(null); const [paid,setPaid]=useState(false); const [rzpNote,setRzpNote]=useState(''); const [paying,setPaying]=useState(false);
   const [couponCode,setCouponCode]=useState(''); const [coupon,setCoupon]=useState<{code:string;discount:number}|null>(null); const [couponMsg,setCouponMsg]=useState(''); const [applyingCoupon,setApplyingCoupon]=useState(false);
+  const [gstin,setGstin]=useState(''); const [gstinMsg,setGstinMsg]=useState('');
   const r=useRouter();
   // Resolve cart lines against the seed catalogue AND live Supabase products,
   // so a real DB product (UUID id) prices and checks out instead of crashing.
@@ -80,6 +82,9 @@ export default function Checkout(){
   async function placeOrder(e:any){
     e.preventDefault();
     if(!name||!phone||!addr||!city){alert('Please fill name, phone, address and city.');return;}
+    const gstinClean = gstin.trim().toUpperCase();
+    if(gstinClean && !GSTIN_RE.test(gstinClean)){ setGstinMsg('GSTIN must be a valid 15-character GSTIN (e.g. 27ABCDE1234F1Z5). Leave it empty if you do not need a business invoice.'); return; }
+    setGstinMsg('');
     const useRazorpay = razorpayAvailable && method!=='manual';
     const localOrder={id:'CN-'+Math.floor(100000+Math.random()*900000),total:discountedTotal,status:'pending_payment',payment_status:'pending',created_at:new Date().toISOString(),items:lines.map(({p,line})=>({product_id:p.id,product_title:p.title,price:p.price,qty:line.qty,product_type:p.product_type})),address:{name,phone,addr,city},method: useRazorpay?'razorpay':method,coupon_code:coupon?.code||null,discount_amount:coupon?.discount||0};
     // Try to create the real order in Supabase first (needed for Razorpay:
@@ -91,7 +96,7 @@ export default function Checkout(){
       try{
         const sb=createClient(); const { data:{user: sbUser} } = await sb.auth.getUser();
         if(sbUser){
-          const res=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:lines.map(({p,line})=>({product_id:p.id,qty:line.qty})),method: useRazorpay?'razorpay':method,coupon_code:coupon?.code||undefined})});
+          const res=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:lines.map(({p,line})=>({product_id:p.id,qty:line.qty})),method: useRazorpay?'razorpay':method,coupon_code:coupon?.code||undefined,buyer_gstin:gstinClean||undefined,address:{name,phone,addr,city}})});
           const data=await res.json();
           if(!res.ok){
             const msg=data.error||'Order failed';
@@ -129,6 +134,7 @@ export default function Checkout(){
       <label className="block text-sm font-medium">Phone<input required value={phone} onChange={e=>setPhone(e.target.value)} inputMode="tel" className="w-full border rounded-xl px-3 py-3 mt-1 bg-white"/></label>
       <label className="block text-sm font-medium">Delivery address<textarea required value={addr} onChange={e=>setAddr(e.target.value)} className="w-full border rounded-xl px-3 py-3 mt-1 bg-white" rows={2}/></label>
       <label className="block text-sm font-medium">City<input required value={city} onChange={e=>setCity(e.target.value)} className="w-full border rounded-xl px-3 py-3 mt-1 bg-white"/></label>
+      <label className="block text-sm font-medium">GSTIN — for a business invoice <span className="text-gray-400 font-normal">(optional)</span><input value={gstin} onChange={e=>setGstin(e.target.value.toUpperCase())} placeholder="15-character GSTIN, e.g. 27ABCDE1234F1Z5" maxLength={15} inputMode="text" autoCapitalize="characters" className="w-full border rounded-xl px-3 py-3 mt-1 bg-white uppercase"/>{gstinMsg && <span className="text-red-600 text-xs font-normal">{gstinMsg}</span>}<span className="text-xs text-gray-400 font-normal">Leave empty if you do not need a GST invoice. Your GSTIN is shown only on your own invoice.</span></label>
       <fieldset><legend className="text-sm font-medium">Payment method</legend><div className="space-y-2 mt-2">{([['manual','Manual payment — pay & upload proof (verified by admin)'],['upi','UPI'+(razorpayAvailable?' (via Razorpay)':'')],['card','Card'+(razorpayAvailable?' (via Razorpay)':'')]] as const).map(([v,l])=><label key={v} className="flex gap-2 bg-white border rounded-xl p-3 text-sm"><input type="radio" name="m" checked={method===v} onChange={()=>setMethod(v)}/>{l}</label>)}</div></fieldset>
       {razorpayAvailable && method!=='manual' && <p className="text-xs text-gray-500">You will pay securely with Razorpay (UPI / card / netbanking). The order is marked Paid only after Razorpay confirms the payment on our server.</p>}
       {!razorpayAvailable && <p className="text-xs text-gray-500">Online payment is not configured yet — manual payment will be used.</p>}

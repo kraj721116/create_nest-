@@ -4,6 +4,7 @@ import { createServerSupabase } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { clean, isPrice, isQty } from '@/lib/validation';
 import { fetchCouponByCode, isValidCodeFormat, validateCoupon } from '@/lib/coupons';
+import { GSTIN_RE } from '@/lib/kyc';
 import { SETTING_DEFAULTS, getNumberSetting, getPlatformSettings } from '@/lib/settings';
 // POST /api/orders — creates order + order_items + pending payment atomically.
 // Server validates prices from the DB (never trusts client prices) and never marks paid here.
@@ -52,7 +53,27 @@ export async function POST(req: Request){
       couponCode = result.coupon.code; discount = result.discount; couponId = result.coupon.id;
     }
     const discountedTotal = Math.max(0, Math.round((total - discount) * 100) / 100);
-    const { data: order, error: oErr } = await sb.from('orders').insert({buyer_id:user.id,shipping_address_id:body.shipping_address_id||null,total:discountedTotal,coupon_code:couponCode,discount_amount:discount,status:'pending_payment',payment_status:'pending'}).select().single();
+    // Buyer GSTIN (optional, for a business invoice): validate the format
+    // server-side; an invalid GSTIN is rejected, never stored half-cleaned.
+    let buyerGstin: string|null = null;
+    if(body.buyer_gstin){
+      const g = String(body.buyer_gstin).trim().toUpperCase();
+      if(!GSTIN_RE.test(g)) return NextResponse.json({error:'GSTIN must be a valid 15-character GSTIN'},{status:400});
+      buyerGstin = g;
+    }
+    // The checkout form collects name/phone/address/city but the order insert
+    // only kept a shipping_address_id — so store the address row here, so the
+    // invoice can show the buyer's real delivery address later.
+    let shippingAddressId: string|null = body.shipping_address_id || null;
+    const a = body.address;
+    if(!shippingAddressId && a && String(a.addr||'').trim() && String(a.city||'').trim()){
+      try{
+        const admin = createAdminClient();
+        const { data: addrRow } = await admin.from('shipping_addresses').insert({user_id:user.id,label:'Checkout',full_name:String(a.name||'').trim()||'Buyer',phone:String(a.phone||'').trim(),address_line1:String(a.addr).trim(),city:String(a.city).trim(),state:'',postal_code:'',country:'India'}).select('id').single();
+        if(addrRow) shippingAddressId = addrRow.id;
+      }catch{ /* address is invoice-only: a failed save never blocks the order */ }
+    }
+    const { data: order, error: oErr } = await sb.from('orders').insert({buyer_id:user.id,shipping_address_id:shippingAddressId,total:discountedTotal,coupon_code:couponCode,discount_amount:discount,buyer_gstin:buyerGstin,status:'pending_payment',payment_status:'pending'}).select().single();
     if(oErr) throw oErr;
     const { error: iErr } = await sb.from('order_items').insert(rows.map(r=>({...r,order_id:order.id})));
     if(iErr) throw iErr;

@@ -6,6 +6,13 @@ body{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-se
 input,select,textarea{font-size:16px} /* prevents iOS zoom */
 button{min-height:44px} /* touch targets stay >=44px on mobile */
 
+/* ---- Print: invoices print cleanly (no site header, footer, nav or buttons) ---- */
+@media print{
+  header, footer, nav, .no-print{ display:none!important }
+  html,body{ background:#fff }
+  body{ padding-bottom:0!important }
+}
+
 /* ---- CreateNest 3D / premium feel (pure CSS, transforms + opacity only) ---- */
 /* Product card: gentle perspective tilt + lift on hover (desktop pointers only,
    so touch devices never get a stuck hover state). */
