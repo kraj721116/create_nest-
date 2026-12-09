@@ -5,14 +5,29 @@ type AdminShop = { id:string; owner_id:string; name:string; rating:number; sales
 type KycRecord = { id:string; user_id:string; shop_id:string|null; shop_name:string|null; email:string|null; bank_account_holder:string; bank_name:string; account_number:string; ifsc:string; branch:string|null; pan_number:string; aadhaar_number:string; gstin:string|null; status:string; admin_note:string|null; created_at:string };
 type AdminPayment = { id:string; order_id:string; method:string; provider:string|null; amount:number; status:string };
 type Stats = { users:number; sellers:number; liveProducts:number; sales:number; pendingProducts:number; pendingShops:number; pendingPayments:number; refundedOrders:number };
+type Category = { id:string; name:string; slug:string; icon:string; product_count:number };
+type AdminOrder = { id:string; buyer_id:string; buyer_email:string|null; total:number; status:string; payment_status:string; item_count:number; created_at:string };
+type Refund = { id:string; order_id:string; buyer_id:string; buyer_email:string|null; amount:number; reason:string; status:string; admin_note:string|null; created_at:string; order?:{total:number;status:string;payment_status:string}|null };
+type Report = { totals:{totalRevenue:number;orderCount:number;paidOrderCount:number;refundedAmount:number;refundedOrderCount:number}; daily:{date:string;revenue:number;orders:number}[]; topProducts:{title:string;revenue:number;qty:number}[]; topShops:{shop_id:string;shop_name:string;revenue:number}[] };
+type AdminUser = { id:string; email:string; full_name:string|null; role:string; is_suspended:boolean; created_at:string };
+const OWNER_EMAIL = 'kraj721116@gmail.com';
+const ORDER_STATUSES = ['pending_payment','paid','processing','shipped','delivered','cancelled','refunded'];
 export default function Admin(){
- const [tab,setTab]=useState<'overview'|'products'|'sellers'|'payments'|'kyc'>('overview');
+ const [tab,setTab]=useState<'overview'|'products'|'sellers'|'payments'|'kyc'|'categories'|'orders'|'refunds'|'reports'|'users'>('overview');
  const [products,setProducts]=useState<AdminProduct[]>([]); const [shops,setShops]=useState<AdminShop[]>([]);
  const [payments,setPayments]=useState<AdminPayment[]>([]); const [kycList,setKycList]=useState<KycRecord[]>([]); const [stats,setStats]=useState<Stats|null>(null);
+ const [categories,setCategories]=useState<Category[]>([]); const [orders,setOrders]=useState<AdminOrder[]>([]);
+ const [refunds,setRefunds]=useState<Refund[]>([]); const [report,setReport]=useState<Report|null>(null);
+ const [users,setUsers]=useState<AdminUser[]>([]); const [orderFilter,setOrderFilter]=useState('all');
+ const [catName,setCatName]=useState(''); const [catIcon,setCatIcon]=useState('🛍️');
  const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [notice,setNotice]=useState('');
  const load = async ()=>{
    try{
-     const [res, payRes, kycRes] = await Promise.all([fetch('/api/admin/products'), fetch('/api/admin/payments/verify'), fetch('/api/admin/kyc')]);
+     const [res, payRes, kycRes, catRes, ordRes, refRes, repRes, usrRes] = await Promise.all([
+       fetch('/api/admin/products'), fetch('/api/admin/payments/verify'), fetch('/api/admin/kyc'),
+       fetch('/api/admin/categories'), fetch('/api/admin/orders'), fetch('/api/admin/refunds'),
+       fetch('/api/admin/reports'), fetch('/api/admin/users'),
+     ]);
      const data = await res.json();
      if(!res.ok) throw new Error(data.error||'Could not load admin data');
      setProducts(data.products||[]); setShops(data.shops||[]); setStats(data.stats||null);
@@ -20,6 +35,16 @@ export default function Admin(){
      if(kycRes.ok) setKycList(kycData.kyc||[]);
      const payData = await payRes.json();
      if(payRes.ok) setPayments(payData.payments||[]);
+     const catData = await catRes.json();
+     if(catRes.ok) setCategories(catData.categories||[]);
+     const ordData = await ordRes.json();
+     if(ordRes.ok) setOrders(ordData.orders||[]);
+     const refData = await refRes.json();
+     if(refRes.ok) setRefunds(refData.refunds||[]);
+     const repData = await repRes.json();
+     if(repRes.ok) setReport(repData);
+     const usrData = await usrRes.json();
+     if(usrRes.ok) setUsers(usrData.users||[]);
    }catch(e:any){ setError(e.message||'Could not load admin data'); }
    setLoading(false);
  };
@@ -70,18 +95,108 @@ export default function Admin(){
    setKycList(kycList.map(x=>x.id===record.id?{...x,status:action,admin_note:admin_note||x.admin_note}:x));
    setNotice(action==='approved' ? `KYC approved — ${record.shop_name||record.email||'seller'} is now a Verified seller.` : 'KYC rejected — the seller can resubmit.');
  };
+ const addCategory = async ()=>{
+   setNotice(''); setError('');
+   if(catName.trim().length<2){ setError('Category name must be at least 2 characters.'); return; }
+   const res = await fetch('/api/admin/categories',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:catName.trim(), icon:catIcon||'🛍️'})});
+   const data = await res.json();
+   if(!res.ok){ setError(data.error||'Could not add category'); return; }
+   setCategories([...categories,{...data.category, product_count:0}].sort((a,b)=>a.name.localeCompare(b.name)));
+   setCatName(''); setCatIcon('🛍️'); setNotice(`Category "${data.category.name}" added.`);
+ };
+ const renameCategory = async (c:Category)=>{
+   const name = prompt('New category name:', c.name);
+   if(name===null) return;
+   const res = await fetch('/api/admin/categories',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({category_id:c.id, name:name.trim()})});
+   const data = await res.json();
+   if(!res.ok){ setError(data.error||'Could not rename category'); return; }
+   setCategories(categories.map(x=>x.id===c.id?{...x,name:data.category.name}:x)); setNotice('Category renamed.');
+ };
+ const deleteCategory = async (c:Category)=>{
+   if(!confirm(`Delete category "${c.name}"?`)) return;
+   const res = await fetch('/api/admin/categories',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({category_id:c.id})});
+   const data = await res.json();
+   if(!res.ok){ setError(data.error||'Could not delete category'); return; }
+   setCategories(categories.filter(x=>x.id!==c.id)); setNotice('Category deleted.');
+ };
+ const changeOrder = async (o:AdminOrder, field:'status'|'payment_status', value:string)=>{
+   setNotice(''); setError('');
+   const res = await fetch('/api/admin/orders',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:o.id, [field]:value})});
+   const data = await res.json();
+   if(!res.ok){ setError(data.error||'Could not update order'); return; }
+   setOrders(orders.map(x=>x.id===o.id?{...x,[field]:value}:x));
+   setStats(s=>s?{...s, refundedOrders: field==='status'&&value==='refunded' ? s.refundedOrders+1 : s.refundedOrders}:s);
+   setNotice(`Order ${o.id.slice(0,8)}… ${field} updated to ${value}.`);
+ };
+ const decideRefund = async (r:Refund, action:'approved'|'rejected'|'refunded')=>{
+   setNotice(''); setError('');
+   let admin_note = '';
+   if(action==='rejected'){
+     const note = prompt('Short reason for rejecting this refund (shown to the buyer):');
+     if(note===null) return;
+     admin_note = note.trim();
+     if(!admin_note){ setError('A short reason is required to reject a refund.'); return; }
+   }
+   if(action==='refunded' && !confirm('Only tap OK if you have already returned the money in the Razorpay dashboard. This will mark the order as refunded. Continue?')) return;
+   const res = await fetch('/api/admin/refunds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refund_id:r.id, action, admin_note})});
+   const data = await res.json();
+   if(!res.ok){ setError(data.error||'Could not update refund'); return; }
+   setRefunds(refunds.map(x=>x.id===r.id?{...x,status:action,admin_note:admin_note||x.admin_note}:x));
+   if(action==='refunded') setOrders(orders.map(x=>x.id===r.order_id?{...x,status:'refunded',payment_status:'refunded'}:x));
+   setNotice(action==='approved' ? 'Refund approved — return the money in Razorpay, then tap "Mark refunded".' : action==='refunded' ? 'Refund completed — order marked refunded.' : 'Refund rejected.');
+ };
+ const toggleSuspend = async (u:AdminUser)=>{
+   if(!confirm(`${u.is_suspended?'Unsuspend':'Suspend'} ${u.email}? A suspended user cannot list products, submit KYC or open the admin area.`)) return;
+   const res = await fetch('/api/admin/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:u.id, is_suspended:!u.is_suspended})});
+   const data = await res.json();
+   if(!res.ok){ setError(data.error||'Could not update user'); return; }
+   setUsers(users.map(x=>x.id===u.id?{...x,is_suspended:!x.is_suspended}:x));
+   setNotice(u.is_suspended ? `${u.email} unsuspended.` : `${u.email} suspended.`);
+ };
  const pending = products.filter(p=>p.status==='pending');
  const pendingKyc = kycList.filter(k=>k.status==='pending');
+ const pendingRefunds = refunds.filter(r=>r.status==='requested');
+ const shownOrders = orderFilter==='all' ? orders : orders.filter(o=>o.status===orderFilter);
  const isVerifiedSeller = (owner_id:string)=> kycList.some(k=>k.user_id===owner_id && k.status==='approved');
+ const tabs = ['overview','products','sellers','payments','kyc','categories','orders','refunds','reports','users'] as const;
  return <main className="px-4 pt-4"><h1 className="font-bold text-xl">Admin dashboard 🛡️</h1><p className="text-xs text-red-600 mt-1">Restricted area — admin only (server-guarded by middleware and API role checks).</p>
  {loading && <p className="text-sm text-gray-500 mt-3">Loading live data from Supabase…</p>}
  {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-3">{error}</p>}
  {notice && <p className="text-sm text-green-700 mt-3">{notice}</p>}
  {stats && <div className="grid grid-cols-4 gap-2 mt-3">{[[String(stats.users),'Users'],[String(stats.sellers),'Sellers'],[String(stats.liveProducts),'Live products'],[money(stats.sales),'Sales']].map(([v,l])=><div key={l as string} className="bg-white rounded-2xl border p-2 text-center"><p className="font-bold text-sm">{v}</p><p className="text-[10px] text-gray-500">{l}</p></div>)}</div>}
- <div className="flex gap-2 mt-4 overflow-x-auto no-scrollbar">{(['overview','products','sellers','payments','kyc'] as const).map(t=><button key={t} onClick={()=>setTab(t)} className={`px-4 py-2 rounded-full text-sm capitalize shrink-0 ${tab===t?'bg-nest-900 text-white':'bg-white border'}`}>{t==='kyc'?'KYC':t}</button>)}</div>
- {tab==='overview'&&stats&&<div className="bg-white rounded-2xl border p-4 mt-3 text-sm space-y-2"><p>⏳ <b>{stats.pendingProducts}</b> product(s) awaiting approval</p><p>🏪 <b>{stats.pendingShops}</b> shop(s) awaiting approval</p><p>💳 <b>{stats.pendingPayments}</b> manual payments awaiting verification</p><p>↩️ <b>{stats.refundedOrders}</b> refunded order(s)</p><p>🪪 <b>{pendingKyc.length}</b> KYC record(s) awaiting verification</p></div>}
+ <div className="flex gap-2 mt-4 overflow-x-auto no-scrollbar">{tabs.map(t=><button key={t} onClick={()=>setTab(t)} className={`px-4 py-2 rounded-full text-sm capitalize shrink-0 ${tab===t?'bg-nest-900 text-white':'bg-white border'}`}>{t==='kyc'?'KYC':t}{t==='refunds'&&pendingRefunds.length>0?` (${pendingRefunds.length})`:''}</button>)}</div>
+ {tab==='overview'&&stats&&<div className="bg-white rounded-2xl border p-4 mt-3 text-sm space-y-2"><p>⏳ <b>{stats.pendingProducts}</b> product(s) awaiting approval</p><p>🏪 <b>{stats.pendingShops}</b> shop(s) awaiting approval</p><p>💳 <b>{stats.pendingPayments}</b> manual payments awaiting verification</p><p>↩️ <b>{stats.refundedOrders}</b> refunded order(s)</p><p>🪪 <b>{pendingKyc.length}</b> KYC record(s) awaiting verification</p><p>💸 <b>{pendingRefunds.length}</b> refund request(s) awaiting a decision</p></div>}
  {tab==='products'&&<div className="space-y-2 mt-3">{products.length===0 && !loading && <p className="text-sm text-gray-500">No products yet.</p>}{products.map(p=><div key={p.id} className="bg-white rounded-2xl border p-3"><p className="text-sm font-medium">{p.title}</p><p className="text-xs text-gray-500">{money(p.price)} · {p.product_type} · {p.shops?.name||'Unknown shop'} · <b>{p.status}</b></p><div className="flex gap-2 mt-2">{p.status!=='approved'&&<button onClick={()=>decide(p.id,'approved')} className="bg-green-600 text-white text-xs px-3 py-2 rounded-full">Approve</button>}{p.status!=='rejected'&&<button onClick={()=>decide(p.id,'rejected')} className="bg-red-600 text-white text-xs px-3 py-2 rounded-full">Reject</button>}<button onClick={()=>removeProduct(p.id)} className="border text-xs px-3 py-2 rounded-full">Delete</button></div></div>)}</div>}
  {tab==='sellers'&&<div className="space-y-2 mt-3">{shops.length===0 && !loading && <p className="text-sm text-gray-500">No shops yet.</p>}{shops.map(s=><div key={s.id} className="bg-white rounded-2xl border p-3 flex justify-between items-center"><div><p className="text-sm font-medium">{s.name} {isVerifiedSeller(s.owner_id) && <span className="text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-800">✓ Verified</span>}</p><p className="text-xs text-gray-500">★ {s.rating} · {s.sales} sales</p></div><button onClick={()=>toggleShop(s)} className={`text-xs px-3 py-2 rounded-full ${s.is_approved?'bg-gray-200':'bg-green-600 text-white'}`}>{s.is_approved?'Suspend':'Approve'}</button></div>)}</div>}
  {tab==='payments'&&<div className="space-y-2 mt-3">{payments.length===0 && !loading && <p className="text-sm text-gray-500">No payments awaiting verification.</p>}{payments.map(p=><div key={p.id} className="bg-white rounded-2xl border p-3"><p className="text-sm font-medium">Order {p.order_id.slice(0,8)}…</p><p className="text-xs text-gray-500">{money(p.amount)} · {p.method}{p.provider?` (${p.provider})`:''} · Status: pending verification</p><div className="flex gap-2 mt-2"><button className="bg-green-600 text-white text-xs px-3 py-2 rounded-full" onClick={()=>verifyPayment(p.id,'paid')}>Verify & mark paid ✓</button><button className="bg-red-600 text-white text-xs px-3 py-2 rounded-full" onClick={()=>verifyPayment(p.id,'rejected')}>Reject</button></div></div>)}</div>}
  {tab==='kyc'&&<div className="space-y-2 mt-3">{kycList.length===0 && !loading && <p className="text-sm text-gray-500">No KYC submissions yet.</p>}{kycList.map(k=><div key={k.id} className="bg-white rounded-2xl border p-3"><div className="flex justify-between items-start"><div><p className="text-sm font-medium">{k.shop_name||'No shop yet'}</p><p className="text-xs text-gray-500">{k.email||k.user_id}</p></div><span className={`text-xs px-2 py-1 rounded-full ${k.status==='approved'?'bg-green-100 text-green-800':k.status==='rejected'?'bg-red-100 text-red-800':'bg-amber-100 text-amber-800'}`}>{k.status==='approved'?'✓ Verified':k.status}</span></div><p className="text-xs text-gray-600 mt-2"><b>{k.bank_account_holder}</b> · {k.bank_name}</p><p className="text-xs text-gray-600">Account {k.account_number} · IFSC {k.ifsc}{k.branch?` · ${k.branch}`:''}</p><p className="text-xs text-gray-600">PAN {k.pan_number} · Aadhaar {k.aadhaar_number}{k.gstin?` · GSTIN ${k.gstin}`:''}</p>{k.admin_note && <p className="text-xs text-red-600 mt-1">Note: {k.admin_note}</p>}{k.status!=='approved'&&<div className="flex gap-2 mt-2"><button className="bg-green-600 text-white text-xs px-3 py-2 rounded-full" onClick={()=>decideKyc(k,'approved')}>Approve KYC ✓</button><button className="bg-red-600 text-white text-xs px-3 py-2 rounded-full" onClick={()=>decideKyc(k,'rejected')}>Reject</button></div>}</div>)}</div>}
+ {tab==='categories'&&<div className="mt-3 space-y-2">
+   <div className="bg-white rounded-2xl border p-3"><p className="text-sm font-medium">Add a category</p><div className="flex gap-2 mt-2"><input value={catIcon} onChange={e=>setCatIcon(e.target.value)} placeholder="🛍️" aria-label="Category icon" className="w-12 border rounded-full px-2 py-2 text-center text-sm" /><input value={catName} onChange={e=>setCatName(e.target.value)} placeholder="Category name" className="flex-1 border rounded-full px-3 py-2 text-sm min-w-0" /><button onClick={addCategory} className="bg-nest-600 text-white text-xs px-4 py-2 rounded-full shrink-0">Add</button></div></div>
+   {categories.length===0 && !loading && <p className="text-sm text-gray-500">No categories yet.</p>}
+   <div className="overflow-x-auto"><div className="bg-white rounded-2xl border min-w-[520px]">{categories.map(c=><div key={c.id} className="flex justify-between items-center px-3 py-2 border-b last:border-b-0"><div><p className="text-sm font-medium">{c.icon} {c.name}</p><p className="text-xs text-gray-500">/{c.slug} · {c.product_count} product(s)</p></div><div className="flex gap-2"><button onClick={()=>renameCategory(c)} className="border text-xs px-3 py-2 rounded-full">Rename</button><button onClick={()=>deleteCategory(c)} className="border text-xs px-3 py-2 rounded-full text-red-600">Delete</button></div></div>)}</div></div>
+ </div>}
+ {tab==='orders'&&<div className="mt-3 space-y-2">
+   <div className="flex gap-2 overflow-x-auto no-scrollbar"><button onClick={()=>setOrderFilter('all')} className={`px-3 py-1.5 rounded-full text-xs shrink-0 ${orderFilter==='all'?'bg-nest-900 text-white':'bg-white border'}`}>All ({orders.length})</button>{ORDER_STATUSES.map(s=><button key={s} onClick={()=>setOrderFilter(s)} className={`px-3 py-1.5 rounded-full text-xs shrink-0 ${orderFilter===s?'bg-nest-900 text-white':'bg-white border'}`}>{s.replace('_',' ')} ({orders.filter(o=>o.status===s).length})</button>)}</div>
+   {shownOrders.length===0 && !loading && <p className="text-sm text-gray-500">No orders in this status.</p>}
+   {shownOrders.map(o=><div key={o.id} className="bg-white rounded-2xl border p-3"><div className="flex justify-between items-start gap-2"><div className="min-w-0"><p className="text-sm font-medium truncate">Order {o.id.slice(0,8)}…</p><p className="text-xs text-gray-500">{o.buyer_email||o.buyer_id} · {o.item_count} item(s) · {new Date(o.created_at).toLocaleString()}</p></div><p className="font-bold text-sm shrink-0">{money(o.total)}</p></div><div className="flex flex-wrap gap-2 mt-2"><label className="text-xs text-gray-500">Status <select value={o.status} onChange={e=>changeOrder(o,'status',e.target.value)} className="border rounded-full px-2 py-1.5 text-xs bg-white">{ORDER_STATUSES.map(s=><option key={s} value={s}>{s.replace('_',' ')}</option>)}</select></label><label className="text-xs text-gray-500">Payment <select value={o.payment_status} onChange={e=>changeOrder(o,'payment_status',e.target.value)} className="border rounded-full px-2 py-1.5 text-xs bg-white">{['pending','paid','rejected','refunded'].map(s=><option key={s} value={s}>{s}</option>)}</select></label></div><p className="text-[11px] text-gray-400 mt-1">Paid can only be set when a verified payment exists — the server blocks it otherwise.</p></div>)}
+ </div>}
+ {tab==='refunds'&&<div className="mt-3 space-y-2">
+   <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">Money is not moved from here. Refund the payment in the Razorpay dashboard first, then tap “Mark refunded” — that flips the order to refunded.</p>
+   {refunds.length===0 && !loading && <p className="text-sm text-gray-500">No refund requests yet.</p>}
+   {refunds.map(r=><div key={r.id} className="bg-white rounded-2xl border p-3"><div className="flex justify-between items-start"><div><p className="text-sm font-medium">{money(r.amount)} · Order {r.order_id.slice(0,8)}…</p><p className="text-xs text-gray-500">{r.buyer_email||r.buyer_id} · {new Date(r.created_at).toLocaleString()}</p></div><span className={`text-xs px-2 py-1 rounded-full shrink-0 ${r.status==='refunded'?'bg-gray-200 text-gray-700':r.status==='approved'?'bg-green-100 text-green-800':r.status==='rejected'?'bg-red-100 text-red-800':'bg-amber-100 text-amber-800'}`}>{r.status}</span></div><p className="text-xs text-gray-600 mt-1">Reason: {r.reason}</p>{r.order && <p className="text-xs text-gray-500">Order now: {r.order.status} · payment {r.order.payment_status}</p>}{r.admin_note && <p className="text-xs text-red-600 mt-1">Note: {r.admin_note}</p>}{r.status!=='refunded'&&r.status!=='rejected'&&<div className="flex flex-wrap gap-2 mt-2">{r.status==='requested'&&<button onClick={()=>decideRefund(r,'approved')} className="bg-green-600 text-white text-xs px-3 py-2 rounded-full">Approve</button>}{r.status==='requested'&&<button onClick={()=>decideRefund(r,'rejected')} className="bg-red-600 text-white text-xs px-3 py-2 rounded-full">Reject</button>}{r.status==='approved'&&<button onClick={()=>decideRefund(r,'refunded')} className="bg-black text-white text-xs px-3 py-2 rounded-full">Mark refunded ✓</button>}</div>}</div>)}
+ </div>}
+ {tab==='reports'&&<div className="mt-3 space-y-3">
+   {!report && !loading && <p className="text-sm text-gray-500">No report data yet.</p>}
+   {report && <>
+     <div className="grid grid-cols-2 gap-2">{[[money(report.totals.totalRevenue),'Revenue (paid)'],[String(report.totals.orderCount),'Orders'],[String(report.totals.paidOrderCount),'Paid orders'],[money(report.totals.refundedAmount),`Refunded (${report.totals.refundedOrderCount})`]].map(([v,l])=><div key={l as string} className="bg-white rounded-2xl border p-3 text-center"><p className="font-bold">{v}</p><p className="text-[11px] text-gray-500">{l}</p></div>)}</div>
+     <div className="bg-white rounded-2xl border p-3"><p className="text-sm font-medium">Daily revenue — last 30 days</p><div className="overflow-x-auto mt-2"><table className="text-xs w-full min-w-[420px]"><thead><tr className="text-left text-gray-500"><th className="py-1 pr-2">Date</th><th className="py-1 pr-2">Orders</th><th className="py-1">Revenue</th></tr></thead><tbody>{report.daily.filter(d=>d.orders>0).map(d=><tr key={d.date} className="border-t"><td className="py-1 pr-2">{d.date}</td><td className="py-1 pr-2">{d.orders}</td><td className="py-1">{money(d.revenue)}</td></tr>)}{report.daily.every(d=>d.orders===0)&&<tr><td colSpan={3} className="py-2 text-gray-500">No paid orders in the last 30 days.</td></tr>}</tbody></table></div></div>
+     <div className="bg-white rounded-2xl border p-3"><p className="text-sm font-medium">Top products by revenue</p>{report.topProducts.length===0 ? <p className="text-xs text-gray-500 mt-1">No paid sales yet.</p> : report.topProducts.map((p,i)=><p key={i} className="text-xs mt-1 flex justify-between"><span>{i+1}. {p.title} · {p.qty} sold</span><b>{money(p.revenue)}</b></p>)}</div>
+     <div className="bg-white rounded-2xl border p-3"><p className="text-sm font-medium">Top shops by revenue</p>{report.topShops.length===0 ? <p className="text-xs text-gray-500 mt-1">No paid sales yet.</p> : report.topShops.map((s,i)=><p key={i} className="text-xs mt-1 flex justify-between"><span>{i+1}. {s.shop_name}</span><b>{money(s.revenue)}</b></p>)}</div>
+   </>}
+ </div>}
+ {tab==='users'&&<div className="mt-3 space-y-2">
+   {users.length===0 && !loading && <p className="text-sm text-gray-500">No users yet.</p>}
+   <div className="overflow-x-auto"><div className="bg-white rounded-2xl border min-w-[560px]">{users.map(u=><div key={u.id} className="flex justify-between items-center px-3 py-2 border-b last:border-b-0 gap-2"><div className="min-w-0"><p className="text-sm font-medium truncate">{u.email} {u.email===OWNER_EMAIL && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Owner</span>}</p><p className="text-xs text-gray-500">{u.full_name||'—'} · {u.role}{u.is_suspended?' · 🚫 Suspended':''} · Joined {new Date(u.created_at).toLocaleDateString()}</p></div>{u.email===OWNER_EMAIL ? <span className="text-[11px] text-gray-400 shrink-0">Cannot suspend</span> : <button onClick={()=>toggleSuspend(u)} className={`text-xs px-3 py-2 rounded-full shrink-0 ${u.is_suspended?'bg-green-600 text-white':'bg-red-600 text-white'}`}>{u.is_suspended?'Unsuspend':'Suspend'}</button>}</div>)}</div></div>
+   <p className="text-[11px] text-gray-400">Suspending blocks a user from listing products, submitting KYC and opening the admin area. Roles can never be changed from here — only the owner is admin.</p>
+ </div>}
  </main>; }
