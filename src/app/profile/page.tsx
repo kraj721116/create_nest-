@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import Link from 'next/link'; import { useStore } from '@/store/useStore'; import AccountTabs from '@/components/AccountTabs';
+import Link from 'next/link'; import { useStore } from '@/store/useStore'; import AccountTabs from '@/components/AccountTabs'; import InstallApp from '@/components/InstallApp';
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
 // The Admin dashboard link is shown ONLY when the real DB role (read from
 // public.profiles, which the "profiles read own" RLS policy allows) is admin.
@@ -20,4 +20,5 @@ export default function Profile(){ const user=useStore(s=>s.user); const logout=
  if(isAdmin) links.splice(6,0,['/admin','🛡️ Admin dashboard']);
  return <main className="px-4 pt-4"><h1 className="font-bold text-xl">Profile</h1><AccountTabs />
  {user?<div className="bg-white rounded-2xl border p-4 mt-3"><p className="font-bold">{user.name}</p><p className="text-sm text-gray-500">{user.email} · {shownRole}</p><button onClick={logout} className="text-sm text-red-600 mt-3">Sign out</button></div>:<div className="bg-white rounded-2xl border p-4 mt-3"><p className="font-semibold">You are browsing as a guest</p><p className="text-sm text-gray-500">Sign in to sync orders, wishlist & downloads with Supabase.</p><div className="flex gap-2 mt-3"><Link href="/login" className="bg-nest-600 text-white px-4 py-2 rounded-full text-sm">Log in</Link><Link href="/register" className="border px-4 py-2 rounded-full text-sm">Create account</Link></div></div>}
- <div className="mt-4 space-y-2">{links.map(([h,l])=><Link key={h} href={h} className="flex justify-between bg-white rounded-2xl border p-4 text-sm font-medium">{l}<span>→</span></Link>)}</div></main>; }
+ <div className="mt-4 space-y-2">{links.map(([h,l])=><Link key={h} href={h} className="flex justify-between bg-white rounded-2xl border p-4 text-sm font-medium">{l}<span>→</span></Link>)}</div>
+ <InstallApp /></main>; }

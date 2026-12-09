@@ -41,6 +41,12 @@ In-app notifications work out of the box — no setup needed. When an order is p
 - **To enable it (owner only):** 1. Create a Delhivery merchant account at [delhivery.com](https://www.delhivery.com) → 2. In the Delhivery dashboard (Settings → API) generate an API token → 3. Vercel → project `create-nest-ftgf` → Settings → Environment Variables → add `DELHIVERY_API_TOKEN` (the token) → 4. Redeploy. Live status then works for Delhivery shipments booked under that account.
 - **Only Delhivery is live in this version.** DTDC, Blue Dart, India Post, Ecom Express and XpressBees stay manual: the buyer gets a link to the courier's official tracking page. No token is stored in the repo — it lives only in Vercel env vars.
 
+## Installable app (PWA — no Play Store listing)
+- CreateNest installs from the browser like an app: `public/manifest.webmanifest` (name CreateNest, display standalone, brand theme `#d94f2e`, 192/512 icons in `public/icons/`), Apple touch icon, and a minimal hand-written service worker (`public/sw.js`, versioned cache `createnest-v1`).
+- **Android Chrome:** open the site → Profile → "Install app" → Add to Home screen. **iPhone Safari:** Share → Add to Home Screen (iOS has no install prompt, so the Profile card shows that hint instead).
+- Offline only covers pages already opened. The worker is network-first for navigations and all `/api/` calls (API data is never served stale) and never caches POST — cache-first only for same-origin static assets. A new deploy replaces the old worker (`skipWaiting` + `clients.claim`).
+- This is a browser-installed PWA, **not** a Play Store app — the UI says so ("no Play Store needed"). No push notifications.
+
 ## Security notes
 - Service-role key is server-only (`src/lib/supabase/admin.ts`, never imported by client code). Never expose it.
 - Roles are set only by the `handle_new_user` trigger (always `buyer`) or by an admin in SQL. RLS `WITH CHECK` blocks self role-change.
