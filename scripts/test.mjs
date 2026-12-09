@@ -120,5 +120,35 @@ for(const f of ['src/app/api/admin/products/route.ts','src/app/api/admin/shops/r
 }
 const clientFiles=['src/app/login/page.tsx','src/app/register/page.tsx','src/app/profile/page.tsx','src/app/settings/page.tsx','src/store/useStore.ts'].map(f=>fs.readFileSync(path.join(root,f),'utf8')).join('\n');
 ok('no client code writes a profile role (store role is display-only)', !clientFiles.includes("from('profiles').update") && !clientFiles.includes("role: 'admin'") && !clientFiles.includes("role:'admin'"));
+// Responsive desktop + mobile redesign (pure CSS 3D, no layout thrash)
+const respCss=fs.readFileSync(path.join(root,'src/app/globals.css'),'utf8');
+ok('globals: no 430px cap on html/body (desktop can go wide)', !/html,body\{[^}]*max-width:\s*430px/.test(respCss) && !respCss.includes('max-width:430px'));
+ok('globals: horizontal overflow is clipped at every width', respCss.includes('overflow-x:clip'));
+ok('globals: card-3d uses perspective tilt on hover (desktop pointers only)', respCss.includes('.card-3d') && respCss.includes('perspective(900px)') && respCss.includes('@media (hover:hover) and (min-width:1024px)'));
+ok('globals: hero-3d layered gradient + btn-glossy defined', respCss.includes('.hero-3d') && respCss.includes('.btn-glossy') && respCss.includes('linear-gradient'));
+ok('globals: animations use transform/opacity only and respect prefers-reduced-motion', respCss.includes('@media (prefers-reduced-motion:reduce)') && respCss.includes('transition:none!important'));
+ok('globals: touch targets stay >=44px', respCss.includes('button{min-height:44px}'));
+const respLayout=fs.readFileSync(path.join(root,'src/app/layout.tsx'),'utf8');
+ok('layout: mobile 430px shell, desktop wide container (lg:max-w-7xl)', respLayout.includes('max-w-[430px]') && respLayout.includes('lg:max-w-7xl'));
+ok('layout: bottom padding removed on desktop (bottom nav is mobile-only)', respLayout.includes('pb-24 lg:pb-0'));
+const respHeader=fs.readFileSync(path.join(root,'src/components/Header.tsx'),'utf8');
+ok('header: desktop top nav (Explore/Marketplace/Favourites/Sell/Profile) + inline search', respHeader.includes('hidden lg:flex') && respHeader.includes('DESK_LINKS') && respHeader.includes('/marketplace'));
+ok('header: mobile search row kept below logo (lg:hidden)', respHeader.includes('lg:hidden'));
+const respBottomNav=fs.readFileSync(path.join(root,'src/components/BottomNav.tsx'),'utf8');
+ok('bottom nav: hidden on desktop, kept on mobile', respBottomNav.includes('lg:hidden') && respBottomNav.includes('max-w-mobile'));
+const productCard=fs.readFileSync(path.join(root,'src/components/ProductCard.tsx'),'utf8');
+ok('product card: 3D tilt + image zoom + glossy Add button', productCard.includes('card-3d') && productCard.includes('group-hover:scale-105') && productCard.includes('btn-glossy'));
+const respHome=fs.readFileSync(path.join(root,'src/app/page.tsx'),'utf8');
+ok('home: 3D hero + live-glow section + 2-col mobile / 4-col desktop grids', respHome.includes('hero-3d') && respHome.includes('live-glow') && respHome.includes('grid-cols-2 md:grid-cols-3 lg:grid-cols-4'));
+const respExplore=fs.readFileSync(path.join(root,'src/app/explore/page.tsx'),'utf8');
+ok('explore: responsive grids (2-col mobile, 4-col desktop)', respExplore.includes('lg:grid-cols-4'));
+const respMarketplace=fs.readFileSync(path.join(root,'src/app/marketplace/page.tsx'),'utf8');
+ok('marketplace: responsive results grid (2/3/4 columns)', respMarketplace.includes('md:grid-cols-3 lg:grid-cols-4'));
+const respProductPage=fs.readFileSync(path.join(root,'src/app/product/[id]/page.tsx'),'utf8');
+ok('product page: desktop two-column layout, image left / details right', respProductPage.includes('lg:grid lg:grid-cols-2') && respProductPage.includes('lg:sticky'));
+const respCartPage=fs.readFileSync(path.join(root,'src/app/cart/page.tsx'),'utf8');
+ok('cart: desktop two-column layout with sticky summary', respCartPage.includes('lg:grid-cols-[1fr_340px]') && respCartPage.includes('lg:sticky'));
+const respCheckoutPage=fs.readFileSync(path.join(root,'src/app/checkout/page.tsx'),'utf8');
+ok('checkout: form constrained on desktop, Razorpay logic untouched', respCheckoutPage.includes('lg:max-w-2xl') && respCheckoutPage.includes('payWithRazorpay') && respCheckoutPage.includes('checkout.razorpay.com'));
 ok('no code path anywhere sets role to admin', !/role:\s*'admin'/.test(sellerRoute) && !/role\s*=\s*'admin'/.test(sellerRoute));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

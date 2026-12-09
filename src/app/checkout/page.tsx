@@ -98,7 +98,7 @@ export default function Checkout(){
 
   if(done) return <main className="p-6 text-center"><p className="text-4xl">{paid?'✅':'⏳'}</p><h1 className="font-bold text-xl mt-2">{paid?'Payment successful — order paid':'Order placed — payment pending'}</h1><p className="text-sm text-gray-600 mt-2">Order <b>{done.id}</b> · {money(done.total)}<br/>Status: <b>{paid?'Paid':'Pending verification'}</b>. {paid?'Your digital downloads are now unlocked.':'Your order will be marked Paid only after payment is verified. Digital downloads unlock then.'}</p>{rzpNote && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 mt-3">{rzpNote}</p>}{!paid && <p className="text-sm text-gray-600 mt-3">Paid manually (UPI / bank transfer)? Share your payment proof and an admin will verify it — or try Razorpay again from My orders.</p>}<Link href="/orders" className="inline-block bg-nest-600 text-white px-5 py-3 rounded-full font-semibold mt-4">View my orders</Link></main>;
   if(!lines.length) return <main className="p-6 text-center">Your cart is empty. <a href="/marketplace" className="text-nest-600">Shop →</a></main>;
-  return <main className="px-4 pt-4"><h1 className="font-bold text-xl">Checkout</h1>
+  return <main className="px-4 pt-4 lg:pt-8 lg:max-w-2xl lg:mx-auto"><h1 className="font-bold text-xl lg:text-2xl">Checkout</h1>
     <form className="space-y-3 mt-4" onSubmit={placeOrder}>
       <label className="block text-sm font-medium">Full name<input required value={name} onChange={e=>setName(e.target.value)} className="w-full border rounded-xl px-3 py-3 mt-1 bg-white"/></label>
       <label className="block text-sm font-medium">Phone<input required value={phone} onChange={e=>setPhone(e.target.value)} inputMode="tel" className="w-full border rounded-xl px-3 py-3 mt-1 bg-white"/></label>
@@ -110,7 +110,7 @@ export default function Checkout(){
       {rzpNote && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3">{rzpNote}</p>}
       <div className="bg-white border rounded-xl p-3 text-sm flex justify-between"><span>Total to pay</span><b>{money(total)}</b></div>
       {cart.length>lines.length && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3">Some cart items could not be loaded — they may be live listings still loading. Wait a moment or reload before placing your order.</p>}
-      <button disabled={paying} className="w-full bg-nest-600 text-white font-semibold py-4 rounded-full disabled:opacity-60">{paying?'Opening Razorpay…':`Place order · ${money(total)}`}</button>
+      <button disabled={paying} className="btn-glossy w-full text-white font-semibold py-4 rounded-full disabled:opacity-60">{paying?'Opening Razorpay…':`Place order · ${money(total)}`}</button>
       <p className="text-[11px] text-gray-400 text-center">With Supabase connected, POST /api/orders creates the order + payment row in Postgres. Razorpay orders are created server-side from the DB amount and verified by signature — never marked paid from the client.</p>
     </form></main>;
 }

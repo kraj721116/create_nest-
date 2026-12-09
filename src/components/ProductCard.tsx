@@ -4,9 +4,9 @@ import Link from 'next/link'; import Image from 'next/image'; import { money } f
 export default function ProductCard({p}:{p:Product}){
   const toggleWish=useStore(s=>s.toggleWish); const wished=useStore(s=>s.wishlist.includes(p.id));
   const add=useStore(s=>s.addToCart);
-  return <article className="bg-white rounded-2xl overflow-hidden shadow-sm border border-orange-100">
-    <div className="relative aspect-square">
-      <Link href={`/product/${p.id}`}><Image src={p.images[0]?.url||''} alt={p.title} fill className="object-cover" sizes="50vw" /></Link>
+  return <article className="card-3d group bg-white rounded-2xl overflow-hidden shadow-sm border border-orange-100">
+    <div className="img-zoom relative aspect-square overflow-hidden">
+      <Link href={`/product/${p.id}`}><Image src={p.images[0]?.url||''} alt={p.title} fill className="object-cover transition-transform duration-500 group-hover:scale-105" sizes="(min-width:1024px) 25vw, 50vw" /></Link>
       {p.product_type==='digital' && <span className="absolute top-2 left-2 bg-black/75 text-white text-[10px] px-2 py-1 rounded-full">⬇ Instant download</span>}
       {p.compare_at_price && <span className="absolute top-2 right-10 bg-red-600 text-white text-[10px] px-2 py-1 rounded-full">-{Math.round((1-p.price/p.compare_at_price)*100)}%</span>}
       {p.is_live && <span className="absolute bottom-2 left-2 bg-emerald-600 text-white text-[10px] font-semibold px-2 py-1 rounded-full">● Live</span>}
@@ -17,7 +17,7 @@ export default function ProductCard({p}:{p:Product}){
       <p className="text-[11px] text-gray-500 truncate mt-1">{p.is_live && <span className="text-emerald-700 font-semibold">● Live · </span>}{p.shop?.name} · {p.review_count>0?`★ ${p.rating} (${p.review_count})`:'New'}</p>
       <div className="flex items-center justify-between mt-2">
         <span className="font-bold text-[15px]">{money(p.price)}</span>
-        <button onClick={()=>add(p.id)} className="bg-nest-600 text-white text-xs font-semibold px-3 py-2 rounded-full min-h-0">Add</button>
+        <button onClick={()=>add(p.id)} className="btn-glossy text-white text-xs font-semibold px-3 py-2 rounded-full min-h-0">Add</button>
       </div>
       {p.product_type==='physical' && <p className="text-[11px] text-gray-400 mt-1">+ {money(p.shipping_fee)} shipping</p>}
     </div>

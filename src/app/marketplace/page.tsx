@@ -27,7 +27,7 @@ function Inner(){
     <div className="flex gap-2 mt-2 overflow-x-auto no-scrollbar">{CATEGORIES.map(c=><a key={c.id} href={`/marketplace?category=${c.id}`} className={`shrink-0 px-3 py-1.5 rounded-full text-xs border ${cat===c.id?'bg-nest-600 text-white':'bg-white'}`}>{c.icon} {c.name}</a>)}</div>
     <p className="text-sm text-gray-500 mt-3">{list.length} result{list.length!==1?'s':''}{live.length>0 && <> · <span className="text-emerald-700 font-semibold">{live.length} live</span></>}</p>
     {list.length===0?<div className="bg-white rounded-2xl p-6 text-center mt-3"><p className="text-3xl">🔍</p><p className="font-semibold mt-2">Nothing found</p><p className="text-sm text-gray-500">Try a different search or clear the filters.</p></div>:
-    <div className="grid grid-cols-2 gap-3 mt-3">{list.map(p=><ProductCard key={p.id} p={p}/>)}</div>}
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 lg:gap-5 mt-3">{list.map(p=><ProductCard key={p.id} p={p}/>)}</div>}
   </main>;
 }
 export default function Marketplace(){ return <Suspense><Inner/></Suspense>; }
