@@ -1,4 +1,10 @@
--- CreateNest — 005_fix_role_self_change.sql — NOT YET RUN LIVE (Dec 2026).
+-- CreateNest — 005_fix_role_self_change.sql — ALREADY RUN LIVE (Dec 2026).
+-- ⚠️ WARNING: 005 ALONE IS NOT SUFFICIENT. Its WITH CHECK subquery reads
+-- public.profiles — the same table being updated — and Postgres evaluates that
+-- subquery against the proposed NEW row, so a client setting role='admin'
+-- passes its own check. 005 is kept only as defense-in-depth. The REAL
+-- enforcement is 006_block_role_self_change.sql (BEFORE UPDATE trigger using
+-- OLD/NEW directly). Run 006 in the Supabase SQL Editor as well.
 -- Run in Supabase SQL Editor, then verify: a signed-in buyer must NOT be able to
 -- change their own role via the anon key, while admins can still change roles
 -- (via the dashboard / service-role client, which bypasses RLS).
@@ -11,8 +17,10 @@
 -- buyer -> seller server-side with the service-role client, so it does not rely
 -- on this policy; this fix closes the client-side hole.
 --
--- FIX: replace the policy so the proposed new role / is_suspended must equal the
--- caller's current stored values (the subqueries read the pre-update row).
+-- FIX (defense-in-depth only — see header): replace the policy so the proposed
+-- new role / is_suspended must equal the caller's current stored values.
+-- NOTE: this does NOT actually stop self-promotion, because the subqueries read
+-- the proposed new row, not the pre-update row. 006's trigger is the fix.
 drop policy if exists "profiles update own (no role change)" on public.profiles;
 create policy "profiles update own (no role change)" on public.profiles for update
   using (auth.uid()=id)

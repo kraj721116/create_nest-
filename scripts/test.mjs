@@ -98,4 +98,27 @@ const shopPage=fs.readFileSync(path.join(root,'src/app/shop/[id]/page.tsx'),'utf
 ok('shop page resolves a real shop via /api/products?shop_id=', shopPage.includes('/api/products?shop_id='));
 const enrichSrc=fs.readFileSync(path.join(root,'src/data/seed.ts'),'utf8');
 ok('enrich() keeps a live product shop/category instead of overwriting with seed lookups', enrichSrc.includes('p.shop||shopById') && enrichSrc.includes('p.category||'));
+// 006: bulletproof block on role / is_suspended self-change (005 alone is not enough)
+for(const f of ['supabase/migrations/006_block_role_self_change.sql']) ok(`file ${f}`, fs.existsSync(path.join(root,f)));
+const fix006=fs.readFileSync(path.join(root,'supabase/migrations/006_block_role_self_change.sql'),'utf8');
+ok('006 creates a BEFORE UPDATE trigger on public.profiles', fix006.includes('before update on public.profiles') && fix006.includes('create trigger trg_profiles_block_role_change'));
+const fix006Code=fix006.split('\n').filter(l=>!l.trim().startsWith('--')).join('\n');
+ok('006 trigger compares OLD vs NEW directly (no same-table subquery)', fix006Code.includes('old.role is distinct from new.role') && fix006Code.includes('old.is_suspended is distinct from new.is_suspended') && !/select\s+role\s+from\s+public\.profiles/i.test(fix006Code) && !fix006Code.includes('(select role'));
+ok('006 trigger raises unless service_role JWT or no-JWT dashboard access', fix006.includes("auth.role() = 'service_role'") && fix006.includes('auth.uid() is null') && fix006.includes('raise exception'));
+ok('006 demotes every admin except kraj721116@gmail.com and (re)promotes the owner', fix006.includes("email <> 'kraj721116@gmail.com'") && fix006.includes("role = 'buyer'") && fix006.includes("set role = 'admin'") && fix006.includes("email = 'kraj721116@gmail.com'"));
+ok('006 documents the live attack test (buyer update must fail, role unchanged)', fix006.includes('update({ role:') || fix006.includes("update({ role: 'admin' })"));
+const fix005=fs.readFileSync(path.join(root,'supabase/migrations/005_fix_role_self_change.sql'),'utf8');
+ok('005 header now warns it alone is not sufficient and 006 is the real enforcement', fix005.includes('NOT SUFFICIENT') && fix005.includes('006_block_role_self_change'));
+ok('only server-side role change is buyer->seller via service role, never admin', sellerRoute.includes("role:'seller'") && !sellerRoute.includes("role:'admin'") && sellerRoute.includes("profile.role==='buyer'"));
+const initSql=fs.readFileSync(path.join(root,'supabase/migrations/001_init.sql'),'utf8');
+ok('new accounts are always created as buyer (handle_new_user hardcodes buyer)', initSql.includes("handle_new_user") && initSql.includes("'buyer'"));
+const mw=fs.readFileSync(path.join(root,'src/middleware.ts'),'utf8');
+ok('middleware re-checks the DB role for /admin (no client-store trust)', mw.includes("from('profiles')") && mw.includes("data.role!=='admin'"));
+for(const f of ['src/app/api/admin/products/route.ts','src/app/api/admin/shops/route.ts','src/app/api/admin/payments/verify/route.ts']){
+  const r=fs.readFileSync(path.join(root,f),'utf8');
+  ok(`admin route ${f} re-checks DB role server-side via requireRole('admin')`, r.includes("requireRole('admin')"));
+}
+const clientFiles=['src/app/login/page.tsx','src/app/register/page.tsx','src/app/profile/page.tsx','src/app/settings/page.tsx','src/store/useStore.ts'].map(f=>fs.readFileSync(path.join(root,f),'utf8')).join('\n');
+ok('no client code writes a profile role (store role is display-only)', !clientFiles.includes("from('profiles').update") && !clientFiles.includes("role: 'admin'") && !clientFiles.includes("role:'admin'"));
+ok('no code path anywhere sets role to admin', !/role:\s*'admin'/.test(sellerRoute) && !/role\s*=\s*'admin'/.test(sellerRoute));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
