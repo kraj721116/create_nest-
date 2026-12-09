@@ -4,7 +4,13 @@ type RealProduct = { id:string; title:string; price:number; product_type:'digita
 type Category = { id:string; name:string };
 export default function Seller(){
  const [title,setTitle]=useState(''); const [price,setPrice]=useState(''); const [type,setType]=useState<'digital'|'physical'>('physical');
- const [description,setDescription]=useState(''); const [categoryId,setCategoryId]=useState(''); const [stock,setStock]=useState('10'); const [shippingFee,setShippingFee]=useState(''); const [imageUrl,setImageUrl]=useState('');
+ const [description,setDescription]=useState(''); const [categoryId,setCategoryId]=useState(''); const [stock,setStock]=useState('10'); const [shippingFee,setShippingFee]=useState('');
+ // Real photo upload (no photo URLs): seller picks files, each is uploaded to
+ // Supabase Storage via /api/seller/products/upload and the returned public URL
+ // is sent with the listing. First photo = main photo. Max 4, JPEG/PNG/WebP, 5 MB each.
+ type UploadedPhoto = { id:string; preview:string; url:string|null; name:string; status:'uploading'|'ready'|'error'; error?:string };
+ const [photos,setPhotos]=useState<UploadedPhoto[]>([]);
+ const [uploadingCount,setUploadingCount]=useState(0);
  const [msg,setMsg]=useState(''); const [err,setErr]=useState('');
  const [list,setList]=useState(PRODUCTS); const user=useStore(s=>s.user);
  // Real (Supabase) mode: signed in via Supabase. Demo mode: local seed data only.
@@ -50,18 +56,57 @@ export default function Seller(){
    }catch(e:any){ setKycErr(e.message||'Could not save KYC'); }
    setKycSaving(false);
  };
+ const onPhotoFiles = async (files: FileList | null)=>{
+   if(!files || !files.length) return;
+   if(!realMode){ setErr('Sign in to upload your own photos.'); return; }
+   setErr('');
+   const room = 4 - photos.length;
+   if(room<=0){ setErr('You can add up to 4 photos per product.'); return; }
+   const picked = Array.from(files).slice(0, room);
+   if(files.length>room) setErr(`Only the first ${room} photo(s) were added — max 4 per product.`);
+   const valid: File[] = [];
+   for(const f of picked){
+     if(!['image/jpeg','image/png','image/webp'].includes(f.type)){ setErr(`"${f.name}" is not a JPEG, PNG or WebP image.`); continue; }
+     if(f.size > 5*1024*1024){ setErr(`"${f.name}" is larger than 5 MB.`); continue; }
+     if(f.size === 0){ setErr(`"${f.name}" is empty.`); continue; }
+     valid.push(f);
+   }
+   if(!valid.length) return;
+   const batch = valid.map((f,i)=>({id:`ph-${Date.now()}-${i}`, preview:URL.createObjectURL(f), url:null as string|null, name:f.name, status:'uploading' as const}));
+   setPhotos(prev=>[...prev, ...batch]);
+   setUploadingCount(c=>c+valid.length);
+   await Promise.all(valid.map(async (f,i)=>{
+     try{
+       const fd = new FormData(); fd.append('file', f);
+       const res = await fetch('/api/seller/products/upload',{method:'POST', body:fd});
+       const data = await res.json();
+       if(!res.ok) throw new Error(data.error||'Upload failed');
+       setPhotos(prev=>prev.map(p=> p.id===batch[i].id ? {...p, url:data.url, status:'ready'} : p));
+     }catch(e:any){
+       const m = e.message||'Upload failed';
+       setPhotos(prev=>prev.map(p=> p.id===batch[i].id ? {...p, status:'error', error:m} : p));
+       setErr(m);
+     }finally{ setUploadingCount(c=>c-1); }
+   }));
+ };
+ const removePhoto = (id:string)=>{
+   setPhotos(prev=>{ const p = prev.find(x=>x.id===id); if(p) URL.revokeObjectURL(p.preview); return prev.filter(x=>x.id!==id); });
+ };
  const submit = async (e:React.FormEvent)=>{
    e.preventDefault(); setMsg(''); setErr('');
    if(!title.trim()||!price){ setErr('Title and price are required.'); return; }
+   if(uploadingCount>0){ setErr('Wait for your photos to finish uploading, then publish.'); return; }
+   if(photos.some(p=>p.status==='error')){ setErr('One of your photos failed to upload — remove it or try again.'); return; }
    if(realMode){
      try{
-       const res = await fetch('/api/seller/products',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title, price:Number(price), product_type:type, description, category_id:categoryId||null, stock:Number(stock)||0, shipping_fee: shippingFee==='' ? undefined : Number(shippingFee), image_url:imageUrl||null})});
+       const res = await fetch('/api/seller/products',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title, price:Number(price), product_type:type, description, category_id:categoryId||null, stock:Number(stock)||0, shipping_fee: shippingFee==='' ? undefined : Number(shippingFee), image_urls: photos.filter(p=>p.url).map(p=>p.url)})});
        const data = await res.json();
        if(!res.ok) throw new Error(data.error||'Could not create listing');
        setRealProducts([{id:data.product.id,title:data.product.title,price:data.product.price,product_type:data.product.product_type,status:data.product.status,stock:data.product.stock,sales:0},...realProducts]);
        setShopName(data.shop.name); setShopApproved(Boolean(data.shop.is_approved));
        setMsg(`✓ Listed as Pending in Supabase — an admin must approve it before buyers see it.${data.is_new_shop?' Your shop "'+data.shop.name+'" was created.':''}`);
-       setTitle(''); setPrice(''); setDescription(''); setCategoryId(''); setStock('10'); setShippingFee(''); setImageUrl('');
+       setTitle(''); setPrice(''); setDescription(''); setCategoryId(''); setStock('10'); setShippingFee('');
+       photos.forEach(p=>URL.revokeObjectURL(p.preview)); setPhotos([]);
      }catch(e:any){ setErr(e.message||'Could not create listing'); }
      return;
    }
@@ -107,7 +152,22 @@ export default function Seller(){
   <div className="flex gap-2">{(['physical','digital'] as const).map(t=><button type="button" key={t} onClick={()=>setType(t)} className={`flex-1 py-3 rounded-full border capitalize ${type===t?'bg-nest-600 text-white':'bg-white'}`}>{t}</button>)}</div>
   <label className="block text-sm">Stock<input value={stock} onChange={e=>setStock(e.target.value)} inputMode="numeric" className="w-full border rounded-xl px-3 py-3 mt-1"/></label>
   <label className="block text-sm">Shipping fee (₹, physical only)<input value={shippingFee} onChange={e=>setShippingFee(e.target.value)} inputMode="decimal" placeholder={type==='physical'?'99':'0'} className="w-full border rounded-xl px-3 py-3 mt-1"/></label>
-  <label className="block text-sm">Photo URL (optional)<input value={imageUrl} onChange={e=>setImageUrl(e.target.value)} placeholder="https://…" className="w-full border rounded-xl px-3 py-3 mt-1"/></label>
+  <div>
+   <p className="text-sm">Product photos — up to 4 (first photo is the main photo)</p>
+   {realMode===false && <p className="text-xs text-gray-500 mt-1">Sign in to upload your own photos.</p>}
+   <label className={`mt-1 flex items-center justify-center gap-2 border-2 border-dashed rounded-xl px-3 py-4 text-sm text-gray-600 ${realMode===false?'opacity-50':'cursor-pointer'}`}>
+     📷 Upload product photo (JPEG, PNG or WebP, max 5 MB each)
+     <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" disabled={!realMode} onChange={e=>{ onPhotoFiles(e.target.files); e.target.value=''; }} />
+   </label>
+   {photos.length>0 && <div className="grid grid-cols-4 gap-2 mt-2">{photos.map(p=>(<div key={p.id} className="relative rounded-xl overflow-hidden border aspect-square">
+     <img src={p.preview} alt={p.name} className="w-full h-full object-cover" />
+     {p.status==='uploading' && <span className="absolute inset-0 bg-white/70 flex items-center justify-center text-[11px] font-medium px-1 text-center">Uploading…</span>}
+     {p.status==='error' && <span className="absolute inset-0 bg-red-50/90 flex items-center justify-center text-[11px] text-red-600 px-1 text-center">{p.error||'Upload failed'}</span>}
+     {p.status==='ready' && <span className="absolute top-1 left-1 text-[10px] bg-green-600 text-white px-1.5 py-0.5 rounded-full">✓ Uploaded</span>}
+     <button type="button" onClick={()=>removePhoto(p.id)} className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white text-xs" aria-label="Remove photo">✕</button>
+   </div>))}</div>}
+   <p className="text-xs text-gray-500 mt-1">Your own photos — no photo URLs. If an upload fails, the error is shown here and the listing is not published with a demo image.</p>
+  </div>
   {msg&&<p className="text-sm text-green-700">{msg}</p>}{err&&<p className="text-sm text-red-600">{err}</p>}<button className="w-full bg-nest-600 text-white font-semibold py-3 rounded-full">Publish listing (pending approval)</button></form>
  <h2 className="font-bold mt-5">My listings</h2><div className="space-y-2 mt-2">{mine.length===0 && <p className="text-sm text-gray-500">No listings yet.</p>}{mine.map(p=><div key={p.id} className="bg-white rounded-2xl border p-3 flex justify-between items-center"><div><p className="text-sm font-medium">{p.title}</p><p className="text-xs text-gray-500">{money(p.price)} · {p.sales} sold · Stock {p.stock}</p></div><span className={`text-xs px-2 py-1 rounded-full ${p.status==='approved'?'bg-green-100 text-green-800':'bg-amber-100 text-amber-800'}`}>{p.status}</span></div>)}</div>
  <h2 className="font-bold mt-5">Orders to fulfil</h2><p className="text-sm text-gray-500 mt-1">When an order is Paid, add the tracking number here. (Demo: no paid orders yet — place an order, then ask an admin to verify it.)</p></main>; }

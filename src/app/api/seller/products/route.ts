@@ -46,6 +46,15 @@ export async function POST(req: Request){
     const stock = body.stock===undefined || body.stock==='' ? undefined : Number(body.stock);
     const shipping_fee = body.shipping_fee===undefined || body.shipping_fee==='' ? undefined : Number(body.shipping_fee);
     const image_url = typeof body.image_url==='string' && body.image_url.trim().startsWith('http') ? body.image_url.trim() : null;
+    // Uploaded photos: up to 4 URLs returned by POST /api/seller/products/upload.
+    // They must be this project's own public storage URLs — a pasted external URL
+    // is rejected, so listings can only show photos the seller actually uploaded.
+    const storagePrefix = process.env.NEXT_PUBLIC_SUPABASE_URL ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/product-images/` : '';
+    const rawUrls = Array.isArray(body.image_urls) ? body.image_urls : [];
+    if(rawUrls.length>4) return NextResponse.json({error:'At most 4 photos per product'},{status:400});
+    for(const u of rawUrls){
+      if(typeof u!=='string' || !storagePrefix || !u.startsWith(storagePrefix)) return NextResponse.json({error:'Photos must be uploaded through the photo uploader'},{status:400});
+    }
 
     if(title.length<3) return NextResponse.json({error:'Title must be at least 3 characters'},{status:400});
     if(!Number.isFinite(price) || price<=0 || !isPrice(price)) return NextResponse.json({error:'Price must be greater than 0'},{status:400});
@@ -82,8 +91,11 @@ export async function POST(req: Request){
       shipping_fee: shipping_fee!==undefined ? shipping_fee : (product_type==='physical' ? 99 : 0),
     }).select().single();
     if(prodErr) throw prodErr;
-    if(image_url){
-      await admin.from('product_images').insert({product_id:product.id, url:image_url, sort_order:0});
+    // Uploaded photos first (first = main photo, sort_order 0); a legacy single
+    // image_url is kept for backward compatibility only.
+    const urlsToSave = rawUrls.length ? rawUrls : (image_url ? [image_url] : []);
+    for(let i=0;i<urlsToSave.length;i++){
+      await admin.from('product_images').insert({product_id:product.id, url:urlsToSave[i], sort_order:i});
     }
     return NextResponse.json({product, shop, is_new_shop},{status:201});
   }catch(e:any){ return NextResponse.json({error:e.message||'Could not create listing'},{status:500}); }
