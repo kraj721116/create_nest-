@@ -41,8 +41,12 @@ export function validateKyc(body:any): { ok:true; value:KycInput } | { ok:false;
 }
 
 // Strip a stored KYC row down to the masked shape safe to send to any client.
+// The raw document storage paths are NEVER exposed: they become booleans
+// (document uploaded: yes/no) so no browser ever learns where a private identity
+// document lives. The admin opens a document only via a short-lived signed URL
+// minted by /api/admin/kyc/document.
 export function maskKycRecord(r:any){
   if(!r) return null;
-  const { account_number, aadhaar_number, pan_number, ...rest } = r;
-  return { ...rest, account_number: maskAccountNumber(account_number), aadhaar_number: maskAadhaar(aadhaar_number), pan_number: maskPan(pan_number) };
+  const { account_number, aadhaar_number, pan_number, pan_document_path, aadhaar_document_path, ...rest } = r;
+  return { ...rest, account_number: maskAccountNumber(account_number), aadhaar_number: maskAadhaar(aadhaar_number), pan_number: maskPan(pan_number), pan_document: Boolean(pan_document_path), aadhaar_document: Boolean(aadhaar_document_path) };
 }

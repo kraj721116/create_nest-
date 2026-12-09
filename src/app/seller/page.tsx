@@ -22,6 +22,13 @@ export default function Seller(){
  const [kyc,setKyc]=useState<any>(null);
  const [kycHolder,setKycHolder]=useState(''); const [kycBank,setKycBank]=useState(''); const [kycAcct,setKycAcct]=useState(''); const [kycAcct2,setKycAcct2]=useState(''); const [kycIfsc,setKycIfsc]=useState(''); const [kycBranch,setKycBranch]=useState(''); const [kycPan,setKycPan]=useState(''); const [kycAadhaar,setKycAadhaar]=useState(''); const [kycGstin,setKycGstin]=useState('');
  const [kycMsg,setKycMsg]=useState(''); const [kycErr,setKycErr]=useState(''); const [kycSaving,setKycSaving]=useState(false);
+ // KYC document uploads (PAN / Aadhaar card photos) — optional, alongside the
+ // numbers. Photos go to the private kyc-documents bucket via /api/seller/kyc/upload;
+ // only a "✓ Uploaded" badge is ever shown, never the photo itself (documents are
+ // private — only the seller and the admin can view them, via a signed URL).
+ type KycDoc = { preview:string; status:'uploading'|'ready'|'error'; error?:string };
+ const [kycDocPan,setKycDocPan]=useState<KycDoc|null>(null);
+ const [kycDocAadhaar,setKycDocAadhaar]=useState<KycDoc|null>(null);
  useEffect(()=>{ (async()=>{
    if(!isSupabaseConfigured){ setRealMode(false); setLoading(false); return; }
    const sb=createClient(); const { data:{user: sbUser} } = await sb.auth.getUser();
@@ -55,6 +62,29 @@ export default function Seller(){
      setKycAcct(''); setKycAcct2(''); setKycPan(''); setKycAadhaar(''); setKycGstin('');
    }catch(e:any){ setKycErr(e.message||'Could not save KYC'); }
    setKycSaving(false);
+ };
+ const onKycDocFile = async (docType:'pan'|'aadhaar', files: FileList | null)=>{
+   const f = files && files[0];
+   if(!f) return;
+   const setDoc = docType==='pan' ? setKycDocPan : setKycDocAadhaar;
+   if(!['image/jpeg','image/png','image/webp'].includes(f.type)){ setKycErr(`"${f.name}" is not a JPEG, PNG or WebP image.`); return; }
+   if(f.size > 5*1024*1024){ setKycErr(`"${f.name}" is larger than 5 MB.`); return; }
+   if(f.size === 0){ setKycErr(`"${f.name}" is empty.`); return; }
+   setKycErr('');
+   setDoc({ preview:URL.createObjectURL(f), status:'uploading' });
+   try{
+     const fd = new FormData(); fd.append('file', f); fd.append('document_type', docType);
+     const res = await fetch('/api/seller/kyc/upload',{method:'POST', body:fd});
+     const data = await res.json();
+     if(!res.ok) throw new Error(data.error||'Upload failed');
+     setDoc(prev=> prev ? {...prev, status:'ready'} : prev);
+     const kycRes = await fetch('/api/seller/kyc').then(r=>r.json()).catch(()=>({kyc:null}));
+     if(kycRes.kyc) setKyc(kycRes.kyc);
+     setKycMsg(`✓ ${docType==='pan'?'PAN':'Aadhaar'} card photo uploaded — only you and the admin can see it.`);
+   }catch(e:any){
+     setDoc(prev=> prev ? {...prev, status:'error', error:e.message||'Upload failed'} : prev);
+     setKycErr(e.message||'Document upload failed');
+   }
  };
  const onPhotoFiles = async (files: FileList | null)=>{
    if(!files || !files.length) return;
@@ -124,7 +154,7 @@ export default function Seller(){
  {realMode===false && <p className="text-sm text-gray-500 mt-1">Sign in to add your bank account and complete KYC — this is how you become a verified seller.</p>}
  {realMode && <div className="bg-white rounded-2xl border p-4 mt-2 space-y-3">
   <div className="flex items-center justify-between"><p className="text-sm font-medium">Verification status</p>{!kyc && <span className="text-xs px-2 py-1 rounded-full bg-gray-100 text-gray-700">Not submitted</span>}{kyc?.status==='pending' && <span className="text-xs px-2 py-1 rounded-full bg-amber-100 text-amber-800">Pending verification</span>}{kyc?.status==='approved' && <span className="text-xs px-2 py-1 rounded-full bg-green-100 text-green-800">✓ Verified seller</span>}{kyc?.status==='rejected' && <span className="text-xs px-2 py-1 rounded-full bg-red-100 text-red-800">Rejected — please resubmit</span>}</div>
-  {kyc && <div className="text-sm bg-gray-50 rounded-xl p-3 space-y-1"><p><b>{kyc.bank_account_holder}</b> · {kyc.bank_name}</p><p className="text-gray-600">Account {kyc.account_number} · IFSC {kyc.ifsc}{kyc.branch?` · ${kyc.branch}`:''}</p><p className="text-gray-600">PAN {kyc.pan_number} · Aadhaar {kyc.aadhaar_number}{kyc.gstin?` · GSTIN ${kyc.gstin}`:''}</p></div>}
+  {kyc && kyc.bank_account_holder && <div className="text-sm bg-gray-50 rounded-xl p-3 space-y-1"><p><b>{kyc.bank_account_holder}</b> · {kyc.bank_name}</p><p className="text-gray-600">Account {kyc.account_number} · IFSC {kyc.ifsc}{kyc.branch?` · ${kyc.branch}`:''}</p><p className="text-gray-600">PAN {kyc.pan_number} · Aadhaar {kyc.aadhaar_number}{kyc.gstin?` · GSTIN ${kyc.gstin}`:''}</p></div>}
   {kyc?.status==='rejected' && kyc.admin_note && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2">Admin note: {kyc.admin_note}</p>}
   {kyc?.status==='approved' && <p className="text-sm text-green-700">✓ Verified — your payouts will go to this bank account. To change bank details, submit the form again (status returns to Pending until the admin re-approves).</p>}
   {kyc?.status==='pending' && <p className="text-sm text-amber-700">Your details are with the admin for verification. Re-submitting replaces your saved details and resets the status to Pending.</p>}
@@ -141,7 +171,25 @@ export default function Seller(){
    {kycMsg&&<p className="text-sm text-green-700">{kycMsg}</p>}{kycErr&&<p className="text-sm text-red-600">{kycErr}</p>}
    <button disabled={kycSaving} className="w-full bg-nest-600 text-white font-semibold py-3 rounded-full disabled:opacity-50">{kycSaving?'Saving…':(kyc?'Update bank details & KYC':'Submit bank details & KYC')}</button>
   </form>
-  <p className="text-xs text-gray-400">Document upload (PAN / Aadhaar card photos) coming next — for now only numbers are collected.</p>
+  <div className="border-t pt-3 space-y-3">
+   <p className="text-sm font-medium">Identity documents (optional, but speeds up verification)</p>
+   <p className="text-xs text-gray-500">🔒 Your documents are private — only you and the admin can see them. They are stored in a private bucket and never shown publicly.</p>
+   {([['pan','PAN card photo',kycDocPan],['aadhaar','Aadhaar card photo',kycDocAadhaar]] as const).map(([docType,label,doc])=>(
+   <div key={docType}>
+    <p className="text-sm">{label} {docType==='pan' ? (kyc.pan_document && <span className="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded-full">✓ Uploaded</span>) : (kyc.aadhaar_document && <span className="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded-full">✓ Uploaded</span>)}</p>
+    <label className="mt-1 flex items-center justify-center gap-2 border-2 border-dashed rounded-xl px-3 py-4 text-sm text-gray-600 cursor-pointer">
+      📷 Upload {label.toLowerCase()} (JPEG, PNG or WebP, max 5 MB)
+      <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e=>{ onKycDocFile(docType, e.target.files); e.target.value=''; }} />
+    </label>
+    {doc && <div className="relative rounded-xl overflow-hidden border aspect-[3/2] mt-2 max-w-[240px]">
+      <img src={doc.preview} alt={label} className="w-full h-full object-cover" />
+      {doc.status==='uploading' && <span className="absolute inset-0 bg-white/70 flex items-center justify-center text-xs font-medium">Uploading…</span>}
+      {doc.status==='error' && <span className="absolute inset-0 bg-red-50/90 flex items-center justify-center text-xs text-red-600 px-2 text-center">{doc.error||'Upload failed'}</span>}
+      {doc.status==='ready' && <span className="absolute top-1 left-1 text-[10px] bg-green-600 text-white px-1.5 py-0.5 rounded-full">✓ Uploaded</span>}
+    </div>}
+   </div>))}
+   <p className="text-xs text-gray-500">You can submit the numbers below without documents — but uploading both card photos helps the admin verify you faster.</p>
+  </div>
  </div>}
  <h2 className="font-bold mt-5">Add a product</h2>
  <form className="bg-white rounded-2xl border p-4 mt-2 space-y-3" onSubmit={submit}>
