@@ -1,7 +1,7 @@
 
 'use client';
-import Link from 'next/link'; import { useStore } from '@/store/useStore';
+import Link from 'next/link'; import { useStore } from '@/store/useStore'; import AccountTabs from '@/components/AccountTabs';
 export default function Profile(){ const user=useStore(s=>s.user); const logout=useStore(s=>s.logout);
- return <main className="px-4 pt-4"><h1 className="font-bold text-xl">Profile</h1>
+ return <main className="px-4 pt-4"><h1 className="font-bold text-xl">Profile</h1><AccountTabs />
  {user?<div className="bg-white rounded-2xl border p-4 mt-3"><p className="font-bold">{user.name}</p><p className="text-sm text-gray-500">{user.email} · {user.role}</p><button onClick={logout} className="text-sm text-red-600 mt-3">Sign out</button></div>:<div className="bg-white rounded-2xl border p-4 mt-3"><p className="font-semibold">You are browsing as a guest</p><p className="text-sm text-gray-500">Sign in to sync orders, wishlist & downloads with Supabase.</p><div className="flex gap-2 mt-3"><Link href="/login" className="bg-nest-600 text-white px-4 py-2 rounded-full text-sm">Log in</Link><Link href="/register" className="border px-4 py-2 rounded-full text-sm">Create account</Link></div></div>}
  <div className="mt-4 space-y-2">{[['/orders','📦 My orders'],['/downloads','⬇ My downloads'],['/wishlist','❤️ Favourites'],['/tracking','🚚 Track shipment'],['/buyer','🧾 Buyer dashboard'],['/seller','🏪 Seller dashboard'],['/admin','🛡️ Admin dashboard'],['/settings','⚙️ Settings'],['/about','ℹ️ About'],['/faq','❓ FAQ']].map(([h,l])=><Link key={h} href={h} className="flex justify-between bg-white rounded-2xl border p-4 text-sm font-medium">{l}<span>→</span></Link>)}</div></main>; }

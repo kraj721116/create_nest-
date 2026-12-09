@@ -36,3 +36,16 @@ button{min-height:44px} /* touch targets stay >=44px on mobile */
   .card-3d,.btn-glossy,.hero-float,.img-zoom img{animation:none!important;transition:none!important}
   .card-3d:hover{transform:none}
 }
+
+/* ---- Marketplace header / hero mosaic / footer accordions (original CreateNest design) ---- */
+/* Mosaic tiles: gentle image zoom on hover (transform only). */
+.mosaic-tile img{transition:transform .5s ease}
+@media (hover:hover){ .mosaic-tile:hover img{transform:scale(1.06)} }
+/* Footer accordions: tap-to-expand on mobile; always open as columns on desktop.
+   (Author CSS overrides the UA rule that hides closed <details> content.) */
+@media (min-width:1024px){
+  details.footer-acc>summary{pointer-events:none;cursor:default}
+  details.footer-acc>summary::-webkit-details-marker{display:none}
+  details.footer-acc>div{display:block!important}
+  details.footer-acc .acc-chevron{display:none}
+}
