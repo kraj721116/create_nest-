@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabase } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createNotification, shortOrderId } from '@/lib/notify';
 
 // POST /api/orders/refund {order_id, reason?} — buyer requests a refund for their own order.
 // Only paid orders can be refunded, and only one open request per order.
@@ -25,6 +26,13 @@ export async function POST(req: Request){
       reason: String(reason||'').trim() || 'Refund requested by buyer', status: 'requested',
     }).select().single();
     if(error) throw error;
+    // Notification (after success only): the admin is told a refund was
+    // requested. The admin is resolved by the owner email; if the lookup
+    // finds nothing, the notification is skipped silently.
+    try{
+      const { data: owner } = await admin.from('profiles').select('id').eq('email','kraj721116@gmail.com').single();
+      if(owner?.id) await createNotification(admin, { userId: owner.id, type: 'refund_requested', orderId: order.id, title: 'Refund requested', body: `A buyer requested a refund of ₹${order.total} for order #${shortOrderId(order.id)}.` });
+    }catch{ /* notifications never break the request */ }
     return NextResponse.json({ refund: data }, { status: 201 });
   }catch(e:any){ return NextResponse.json({error:e.message||'Could not request refund'},{status:500}); }
 }

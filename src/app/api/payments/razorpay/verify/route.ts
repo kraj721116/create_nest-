@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { createServerSupabase } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getRazorpay } from '@/lib/razorpay';
+import { createNotification, sendOrderEmail, shortOrderId } from '@/lib/notify';
 
 // POST /api/payments/razorpay/verify
 // { orderId (app order uuid), razorpay_order_id, razorpay_payment_id, razorpay_signature }
@@ -90,6 +91,14 @@ export async function POST(req: Request) {
       .update({ status: 'paid', payment_status: 'paid' })
       .eq('id', orderId);
     if (ordErr) throw ordErr;
+
+    // Notification (after success only): buyer gets order_paid + email when
+    // configured. A failure here never changes the verification response.
+    try {
+      const ref = shortOrderId(orderId);
+      await createNotification(admin, { userId: order.buyer_id, type: 'order_paid', orderId, title: 'Payment received', body: `Your payment of ₹${payment.amount} for order #${ref} is verified. Your order is confirmed.` });
+      if (user.email) await sendOrderEmail({ to: user.email, subject: `Payment received — CreateNest #${ref}`, text: `Hi,\n\nYour payment of ₹${payment.amount} for order #${ref} is verified and your order is confirmed.\n\nThank you for shopping on CreateNest.\n\n— CreateNest` });
+    } catch { /* notifications never break verification */ }
 
     return NextResponse.json({ ok: true, order_id: orderId, payment_status: 'paid' });
   } catch (e: any) {

@@ -3,7 +3,11 @@ import Link from 'next/link'; import { useRouter } from 'next/navigation'; impor
 export default function Header(){
   const [q,setQ]=useState(''); const [menuOpen,setMenuOpen]=useState(false); const r=useRouter(); const cart=useStore(s=>s.cart);
   const [siteName,setSiteName]=useState('CreateNest');
+  const [unread,setUnread]=useState(0);
   useEffect(()=>{ fetchPublicSettings().then(d=>setSiteName(d.site_name)).catch(()=>{}); },[]);
+  // Unread notification count for the bell badge (signed-in only; a 401 just
+  // means signed out — the bell still links to /notifications). No realtime.
+  useEffect(()=>{ fetch('/api/notifications').then(r=>r.ok?r.json():null).then(d=>{ if(d && typeof d.unread_count==='number') setUnread(d.unread_count); }).catch(()=>{}); },[]);
   const count=cart.reduce((a,c)=>a+c.qty,0);
   const searchForm=(cls:string)=>(
     <form className={cls} role="search" onSubmit={e=>{e.preventDefault(); r.push(`/marketplace?q=${encodeURIComponent(q)}`)}}>
@@ -24,6 +28,7 @@ export default function Header(){
         {/* India region indicator */}
         <span className="hidden md:flex items-center gap-1.5 text-sm font-semibold shrink-0 ml-auto lg:ml-0" title="Region: India">🇮🇳 <span className="hidden lg:inline">India</span></span>
         <Link href="/messages" aria-label="Your messages" className="w-11 h-11 shrink-0 grid place-items-center rounded-full hover:bg-orange-100 text-[22px]">💬</Link>
+        <Link href="/notifications" className="relative w-11 h-11 shrink-0 grid place-items-center rounded-full hover:bg-orange-100 text-[22px]" aria-label={`Notifications${unread>0 ? `, ${unread} unread` : ''}`}>🔔{unread>0 && <span className="absolute top-0 right-0 bg-nest-600 text-white text-[10px] min-w-[18px] h-[18px] rounded-full grid place-items-center px-1">{unread>99?'99+':unread}</span>}</Link>
         <Link href="/profile" aria-label="Your profile" className="w-11 h-11 shrink-0 grid place-items-center rounded-full hover:bg-orange-100 text-[22px]">👤</Link>
         <Link href="/cart" className="relative w-11 h-11 shrink-0 grid place-items-center rounded-full hover:bg-orange-100 text-[22px]" aria-label={`Cart, ${count} items`}>🛒{count>0 && <span className="absolute top-0 right-0 bg-nest-600 text-white text-[10px] min-w-[18px] h-[18px] rounded-full grid place-items-center px-1">{count}</span>}</Link>
       </div>

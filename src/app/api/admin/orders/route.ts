@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createNotification, shortOrderId } from '@/lib/notify';
 
 const ORDER_STATUSES = ['pending_payment','paid','processing','shipped','delivered','cancelled','refunded'];
 const PAYMENT_STATUSES = ['pending','paid','rejected','refunded'];
@@ -48,6 +49,17 @@ export async function PATCH(req: Request){
     }
     const { data, error } = await admin.from('orders').update(patch).eq('id',order_id).select().single();
     if(error) throw error;
+    // Notification (after success only): buyer is told when the admin moves the
+    // order to shipped / delivered / cancelled. In-app only here.
+    if(patch.status === 'shipped' || patch.status === 'delivered' || patch.status === 'cancelled'){
+      try{
+        const ref = shortOrderId(order_id);
+        const type = patch.status === 'shipped' ? 'order_shipped' : patch.status === 'delivered' ? 'order_delivered' : 'order_cancelled';
+        const title = patch.status === 'shipped' ? 'Your order has shipped' : patch.status === 'delivered' ? 'Your order was delivered' : 'Your order was cancelled';
+        const body = patch.status === 'shipped' ? `Order #${ref} has shipped.` : patch.status === 'delivered' ? `Order #${ref} has been delivered. Enjoy!` : `Order #${ref} was cancelled. If you paid, please contact support about a refund.`;
+        await createNotification(admin, { userId: data.buyer_id, type, orderId: order_id, title, body });
+      }catch{ /* notifications never break the update */ }
+    }
     return NextResponse.json({ order: data });
   }catch(e:any){ return NextResponse.json({error:e.message||'Not authorized'},{status:403}); }
 }

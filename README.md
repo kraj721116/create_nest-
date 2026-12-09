@@ -27,6 +27,14 @@ Demo mode uses the built-in seed catalogue (9 products, 3 shops) stored in `src/
 | Seller | Register as seller → create shop (admin approves) → add product (status `pending`) → admin approves → buyers see it. Edit/delete own listings only. |
 | Admin | `/admin` is guarded by `src/middleware.ts` (server role check) + RLS. Approve/reject sellers & products, verify payments, manage refunds, suspend users, view stats. |
 
+## Order notifications
+In-app notifications work out of the box — no setup needed. When an order is placed, paid, shipped, delivered, cancelled, or refunded (and when a refund is requested), the buyer, the seller and the admin get a notification row in the app (🔔 bell in the header → `/notifications`). Rows are written server-side only, after the event succeeds, and a notification failure can never break an order or a payment.
+- **Email (optional, off by default):** order emails are sent via [Resend](https://resend.com) (free tier is enough to start). Until it is set up, emails are skipped honestly — the app never claims an email was sent when it was not.
+  1. Create a free Resend account → verify a sender domain (or a single sender email for testing).
+  2. Resend Dashboard → API Keys → create a key.
+  3. Vercel → your project → Settings → Environment Variables → add `RESEND_API_KEY` (the key) and `NOTIFICATIONS_FROM_EMAIL` (e.g. `CreateNest <orders@yourdomain.com>` — must be an address Resend lets you send from).
+  4. Redeploy in Vercel. New order events will now email the buyer as well as notify them in-app.
+
 ## Security notes
 - Service-role key is server-only (`src/lib/supabase/admin.ts`, never imported by client code). Never expose it.
 - Roles are set only by the `handle_new_user` trigger (always `buyer`) or by an admin in SQL. RLS `WITH CHECK` blocks self role-change.

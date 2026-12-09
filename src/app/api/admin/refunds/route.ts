@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createNotification, shortOrderId } from '@/lib/notify';
 
 // GET /api/admin/refunds — admin-only. All refund requests, newest first, with
 // order total/status and buyer email.
@@ -54,6 +55,20 @@ export async function POST(req: Request){
     }
     const { error } = await admin.from('refunds').update({ status: action, admin_note: String(admin_note||'').trim() || null }).eq('id',refund_id);
     if(error) throw error;
+    // Notification (after success only): the buyer is told the outcome.
+    // In-app only here; the money itself is never moved by this route.
+    try{
+      const ref = shortOrderId(refund.order_id);
+      const type = action === 'approved' ? 'refund_approved' : action === 'rejected' ? 'refund_rejected' : 'refund_refunded';
+      const title = action === 'approved' ? 'Refund approved' : action === 'rejected' ? 'Refund rejected' : 'Refund completed';
+      const note = String(admin_note||'').trim();
+      const body = action === 'approved'
+        ? `Your refund of ₹${refund.amount} for order #${ref} was approved. The money will be returned to your original payment method.`
+        : action === 'rejected'
+          ? `Your refund request for order #${ref} was rejected.${note ? ` Reason: ${note}` : ''}`
+          : `Your refund of ₹${refund.amount} for order #${ref} is complete — the money has been returned.`;
+      await createNotification(admin, { userId: refund.buyer_id, type, orderId: refund.order_id, title, body });
+    }catch{ /* notifications never break the decision */ }
     return NextResponse.json({ok:true});
   }catch(e:any){ return NextResponse.json({error:e.message||'Not authorized'},{status:403}); }
 }

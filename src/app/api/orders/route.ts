@@ -6,6 +6,7 @@ import { clean, isPrice, isQty } from '@/lib/validation';
 import { fetchCouponByCode, isValidCodeFormat, validateCoupon } from '@/lib/coupons';
 import { GSTIN_RE } from '@/lib/kyc';
 import { SETTING_DEFAULTS, getNumberSetting, getPlatformSettings } from '@/lib/settings';
+import { createNotification, sendOrderEmail, shortOrderId } from '@/lib/notify';
 // POST /api/orders — creates order + order_items + pending payment atomically.
 // Server validates prices from the DB (never trusts client prices) and never marks paid here.
 // A coupon code, when sent, is re-validated server-side against the real DB subtotal
@@ -85,6 +86,23 @@ export async function POST(req: Request){
       const { data: cur } = await admin.from('coupons').select('used_count').eq('id',couponId).single();
       if(cur) await admin.from('coupons').update({used_count:Number(cur.used_count)+1}).eq('id',couponId);
     }
+    // Notifications (fire-and-forget, after success): buyer gets order_placed,
+    // each shop owner gets new_order, buyer gets an email when configured.
+    // Any failure here is logged inside the helpers and never changes this response.
+    try{
+      const admin = createAdminClient();
+      const ref = shortOrderId(order.id);
+      await createNotification(admin, { userId: user.id, type: 'order_placed', orderId: order.id, title: 'Order placed', body: `Your order #${ref} for ₹${discountedTotal} has been placed. We will let you know once the payment is verified.` });
+      const shopIds = [...new Set(rows.map((r:any)=>r.shop_id))];
+      if(shopIds.length){
+        const { data: shops } = await admin.from('shops').select('id,owner_id,name').in('id',shopIds);
+        for(const s of (shops||[])){
+          if(!s.owner_id || s.owner_id===user.id) continue;
+          await createNotification(admin, { userId: s.owner_id, type: 'new_order', orderId: order.id, title: 'New order received', body: `A buyer placed order #${ref} for ₹${discountedTotal} from ${s.name || 'your shop'}.` });
+        }
+      }
+      if(user.email) await sendOrderEmail({ to: user.email, subject: `Order placed — CreateNest #${ref}`, text: `Hi,\n\nYour order #${ref} for ₹${discountedTotal} has been placed on CreateNest.\n\nWe will email you again once the payment is verified.\n\n— CreateNest` });
+    }catch{ /* notifications never break the order */ }
     return NextResponse.json({order,payment:pay},{status:201});
   }catch(e:any){ return NextResponse.json({error:e.message||'Order failed'},{status:500}); }
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabase, getCurrentProfile } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createNotification, sendOrderEmail, shortOrderId } from '@/lib/notify';
 
 // Seller order statuses — forward-only. 'paid' is payment-only (never set here),
 // 'cancelled'/'refunded' are admin-only.
@@ -125,6 +126,18 @@ export async function PATCH(req: Request){
       const { data, error } = await admin.from('orders').update({ status: newStatus }).eq('id',order_id).select().single();
       if(error) throw error;
       updatedOrder = data;
+    }
+    // Notification (after success only): buyer gets order_shipped / order_delivered
+    // + email when configured. Only on a real status move — a tracking-number
+    // edit that does not change the status sends nothing new.
+    if(newStatus === 'shipped' || newStatus === 'delivered'){
+      try{
+        const ref = shortOrderId(order_id);
+        const isShipped = newStatus === 'shipped';
+        await createNotification(admin, { userId: order.buyer_id, type: isShipped ? 'order_shipped' : 'order_delivered', orderId: order_id, title: isShipped ? 'Your order has shipped' : 'Your order was delivered', body: isShipped ? `Order #${ref} is on its way${tracking ? ` — tracking ${tracking}${courier ? ` via ${courier}` : ''}.` : '.'}` : `Order #${ref} has been delivered. Enjoy!` });
+        const { data: buyerProfile } = await admin.from('profiles').select('email').eq('id',order.buyer_id).single();
+        if(buyerProfile?.email) await sendOrderEmail({ to: buyerProfile.email, subject: isShipped ? `Your order has shipped — CreateNest #${ref}` : `Your order was delivered — CreateNest #${ref}`, text: isShipped ? `Hi,\n\nYour order #${ref} has shipped${tracking ? ` — tracking number ${tracking}${courier ? ` via ${courier}` : ''}.` : '.'}\n\nYou can follow it in the app under Tracking.\n\n— CreateNest` : `Hi,\n\nYour order #${ref} has been delivered. Enjoy!\n\n— CreateNest` });
+      }catch{ /* notifications never break the update */ }
     }
     return NextResponse.json({ order: updatedOrder, shipment });
   }catch(e:any){ return NextResponse.json({error:e.message||'Could not update order'},{status:500}); }
