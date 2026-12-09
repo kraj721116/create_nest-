@@ -21,6 +21,7 @@ export default function Header(){
         <div className="hidden lg:block flex-1 max-w-2xl">{searchForm('flex')}</div>
         {/* India region indicator */}
         <span className="hidden md:flex items-center gap-1.5 text-sm font-semibold shrink-0 ml-auto lg:ml-0" title="Region: India">🇮🇳 <span className="hidden lg:inline">India</span></span>
+        <Link href="/messages" aria-label="Your messages" className="w-11 h-11 shrink-0 grid place-items-center rounded-full hover:bg-orange-100 text-[22px]">💬</Link>
         <Link href="/profile" aria-label="Your profile" className="w-11 h-11 shrink-0 grid place-items-center rounded-full hover:bg-orange-100 text-[22px]">👤</Link>
         <Link href="/cart" className="relative w-11 h-11 shrink-0 grid place-items-center rounded-full hover:bg-orange-100 text-[22px]" aria-label={`Cart, ${count} items`}>🛒{count>0 && <span className="absolute top-0 right-0 bg-nest-600 text-white text-[10px] min-w-[18px] h-[18px] rounded-full grid place-items-center px-1">{count}</span>}</Link>
       </div>

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react'; import { PRODUCTS, SHOPS } from '@/data/seed'; import { money } from '@/lib/format'; import { useStore } from '@/store/useStore'; import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import { useEffect, useState } from 'react'; import Link from 'next/link'; import { PRODUCTS, SHOPS } from '@/data/seed'; import { money } from '@/lib/format'; import { useStore } from '@/store/useStore'; import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
 type RealProduct = { id:string; title:string; price:number; product_type:'digital'|'physical'; status:string; stock:number; sales:number; shops?:{name:string}|null };
 type Category = { id:string; name:string };
 export default function Seller(){
@@ -29,6 +29,8 @@ export default function Seller(){
  type KycDoc = { preview:string; status:'uploading'|'ready'|'error'; error?:string };
  const [kycDocPan,setKycDocPan]=useState<KycDoc|null>(null);
  const [kycDocAadhaar,setKycDocAadhaar]=useState<KycDoc|null>(null);
+ // Buyer–seller messages: unread count for the Messages card below.
+ const [msgUnread,setMsgUnread]=useState(0);
  useEffect(()=>{ (async()=>{
    if(!isSupabaseConfigured){ setRealMode(false); setLoading(false); return; }
    const sb=createClient(); const { data:{user: sbUser} } = await sb.auth.getUser();
@@ -45,6 +47,8 @@ export default function Seller(){
      if(cats.data) setCategories(cats.data as Category[]);
      const kycRes = await fetch('/api/seller/kyc').then(r=>r.json()).catch(()=>({kyc:null}));
      if(kycRes.kyc) setKyc(kycRes.kyc);
+     const msgRes = await fetch('/api/messages').then(r=>r.json()).catch(()=>({unread_total:0}));
+     if(typeof msgRes.unread_total==='number') setMsgUnread(msgRes.unread_total);
    }catch(e:any){ setErr(e.message||'Could not load your listings'); }
    setLoading(false);
  })(); },[]);
@@ -150,6 +154,7 @@ export default function Seller(){
  {loading && <p className="text-sm text-gray-500 mt-2">Loading your listings…</p>}
  {err && <p className="text-sm text-red-600 mt-2">{err}</p>}
  <div className="grid grid-cols-3 gap-2 mt-3">{[[money(sales),'Earnings'],[mine.reduce((a,p)=>a+p.sales,0),'Sales'],[mine.length,'Listings']].map(([v,l])=><div key={l as string} className="bg-white rounded-2xl border p-3 text-center"><p className="font-bold text-sm">{v}</p><p className="text-[11px] text-gray-500">{l}</p></div>)}</div>
+ {realMode && <Link href="/messages" className="flex items-center justify-between bg-white rounded-2xl border p-4 mt-2"><span className="font-semibold text-sm">💬 Messages</span><span className="text-sm text-gray-500">{msgUnread>0 ? `${msgUnread} unread message${msgUnread>1?'s':''}` : 'No unread messages'} →</span></Link>}
  <h2 className="font-bold mt-5">Bank account &amp; KYC 🏦</h2>
  {realMode===false && <p className="text-sm text-gray-500 mt-1">Sign in to add your bank account and complete KYC — this is how you become a verified seller.</p>}
  {realMode && <div className="bg-white rounded-2xl border p-4 mt-2 space-y-3">

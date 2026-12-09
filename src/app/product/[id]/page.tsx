@@ -1,6 +1,7 @@
 'use client';
 import { useParams } from 'next/navigation'; import Link from 'next/link'; import { useEffect, useState } from 'react'; import { productById, enrich, PRODUCTS } from '@/data/seed'; import { money } from '@/lib/format'; import { useStore } from '@/store/useStore';
 import { fetchLiveProduct, fetchLiveProducts } from '@/lib/live-products';
+import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import type { Product } from '@/lib/types';
 export default function ProductPage(){
   const { id } = useParams(); const pid=String(id);
@@ -11,6 +12,10 @@ export default function ProductPage(){
   useEffect(()=>{ if(seedRaw) return; let on=true; setLoading(true); fetchLiveProduct(pid).then(p=>{ if(on) setLive(p); }).catch(()=>{}).finally(()=>{ if(on) setLoading(false); }); return ()=>{ on=false; }; },[pid]);
   const [liveRelated,setLiveRelated]=useState<Product[]>([]);
   useEffect(()=>{ fetchLiveProducts().then(setLiveRelated).catch(()=>{}); },[]);
+  // Signed-in buyer id — the "Message seller" button is hidden for guests and
+  // for the shop owner (you cannot message your own shop).
+  const [myId,setMyId]=useState<string|null>(null);
+  useEffect(()=>{ if(!isSupabaseConfigured) return; createClient().auth.getUser().then(({data})=>setMyId(data.user?.id||null)).catch(()=>{}); },[]);
   const [qty,setQty]=useState(1); const [tab,setTab]=useState<'details'|'reviews'|'shipping'>('details');
   const add=useStore(s=>s.addToCart); const toggleWish=useStore(s=>s.toggleWish); const wished=useStore(s=>s.wishlist.includes(pid)); const reviews=useStore(s=>s.reviews[pid]||[]); const addReview=useStore(s=>s.addReview);
   const [rating,setRating]=useState(5); const [comment,setComment]=useState('');
@@ -30,6 +35,8 @@ export default function ProductPage(){
       <p className="text-xs mt-1">{p.product_type==='digital'?'⚡ Instant download after verified payment':'📦 Ships in 2–3 days · + '+money(p.shipping_fee)+' shipping · Stock: '+p.stock}</p>
       <div className="flex items-center gap-3 mt-4"><label className="text-sm">Qty</label><div className="flex items-center border rounded-full overflow-hidden"><button aria-label="Decrease" className="px-4" onClick={()=>setQty(Math.max(1,qty-1))}>−</button><span className="w-8 text-center font-semibold">{qty}</span><button aria-label="Increase" className="px-4" onClick={()=>setQty(Math.min(p.stock||99,qty+1))}>+</button></div>
       <button onClick={()=>{add(p.id,qty); alert('Added to cart ✓')}} className="btn-glossy flex-1 text-white font-semibold py-3 rounded-full">Add to cart</button></div>
+      {p.is_live && myId && p.shop?.owner_id && myId!==p.shop.owner_id && <Link href={`/messages?shop_id=${p.shop_id}&product_id=${p.id}`} className="mt-3 inline-block border border-nest-600 text-nest-600 font-semibold px-4 py-2.5 rounded-full text-sm">💬 Message seller</Link>}
+      {p.is_live && !myId && <p className="text-xs text-gray-500 mt-3"><Link href="/login" className="text-nest-600 underline">Sign in</Link> to message the seller about size, colour or delivery.</p>}
       <div className="flex gap-2 mt-5">{(['details','reviews','shipping'] as const).map(t=><button key={t} onClick={()=>setTab(t)} className={`px-4 py-2 rounded-full text-sm capitalize ${tab===t?'bg-nest-900 text-white':'bg-white border'}`}>{t}</button>)}</div>
       {tab==='details'&&<p className="text-sm leading-relaxed mt-3 whitespace-pre-line">{p.description}</p>}
       {tab==='shipping'&&<p className="text-sm mt-3">{p.product_type==='digital'?'No shipping — your file is available in Downloads after your payment is verified. A secure signed link is created just for you.':'Tracked shipping. You will get a tracking number when your order ships, and can follow it in Orders → Tracking.'}</p>}
