@@ -461,4 +461,16 @@ const sellerPagePay=fs.readFileSync(path.join(root,'src/app/seller/page.tsx'),'u
 ok('seller page: Payouts section under Sales report with own summary (gross, refunded, already paid, net payable) + payout history, fetched from /api/seller/payouts', sellerPagePay.includes('Payouts 💸') && sellerPagePay.includes("fetch('/api/seller/payouts')") && sellerPagePay.includes('Net payable') && sellerPagePay.includes('Platform fee is ₹0'));
 ok('seller page: payout history shows amount, status, period, reference and note; empty state says payouts appear when the admin pays', sellerPagePay.includes('Payout history') && sellerPagePay.includes('No payouts recorded yet'));
 
+// Hide Admin dashboard link from non-admin users — profile fetches the real DB role
+const profilePage=fs.readFileSync(path.join(root,'src/app/profile/page.tsx'),'utf8');
+ok('profile page fetches the real role from profiles via the browser client (not the store role)', profilePage.includes("from('profiles').select('role')") && profilePage.includes("eq('id',user.id)") && profilePage.includes('createClient()'));
+ok('profile page renders the Admin dashboard link ONLY when the fetched role is exactly admin', profilePage.includes("realRole==='admin'") && profilePage.includes("['/admin','🛡️ Admin dashboard']"));
+ok('profile page fails closed: the Admin link is inserted only after the role fetch, never in the default menu list', profilePage.includes('useState<string|null>(null)') && profilePage.includes('links.splice(6,0') && !/const links[^=]*=\[\['\/orders'[^]]*\/admin/.test(profilePage));
+ok('profile page shows the fetched real role in the header, falling back to the store role', profilePage.includes('shownRole') && profilePage.includes('realRole||user?.role'));
+const loginPage=fs.readFileSync(path.join(root,'src/app/login/page.tsx'),'utf8');
+ok('login page fetches the real role from profiles after Supabase sign-in instead of hardcoding buyer', loginPage.includes("from('profiles').select('role')") && loginPage.includes("eq('id',data.user!.id)") && loginPage.includes("let role='buyer'") && (()=>{ const line=loginPage.split('\n').find(l=>l.includes('signInWithPassword'))||''; return line.includes('email,role})') && !line.includes("role:'buyer'"); })());
+ok('login page demo (non-Supabase) login still keeps role buyer', loginPage.includes("id:'demo-'+email") && loginPage.includes("role:'buyer'"));
+ok('middleware still redirects non-admins from /admin (unchanged server-side guard)', mw.includes("pathname.startsWith('/admin')") && mw.includes("data.role!=='admin'"));
+ok('only the profile page links to /admin in the UI (no other component/page links to it)', (()=>{ const hits=[]; const walk=(d)=>{ for(const e of fs.readdirSync(d,{withFileTypes:true})){ const p=path.join(d,e.name); if(e.isDirectory()){ if(!['node_modules','.next'].includes(e.name)) walk(p); } else if(/\.tsx?$/.test(e.name) && !p.includes('/api/') && !p.endsWith('src/middleware.ts')){ const c=fs.readFileSync(p,'utf8'); if(c.includes("'/admin'") && !p.endsWith('src/app/profile/page.tsx')) hits.push(p); } } }; walk(path.join(root,'src')); return hits.length===0; })());
+
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
