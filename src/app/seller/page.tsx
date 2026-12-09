@@ -12,6 +12,10 @@ export default function Seller(){
  const [shopName,setShopName]=useState<string|null>(null); const [shopApproved,setShopApproved]=useState(false);
  const [realProducts,setRealProducts]=useState<RealProduct[]>([]); const [categories,setCategories]=useState<Category[]>([]);
  const [loading,setLoading]=useState(true);
+ // Bank account & KYC (real Supabase mode only; numbers only — no document uploads yet)
+ const [kyc,setKyc]=useState<any>(null);
+ const [kycHolder,setKycHolder]=useState(''); const [kycBank,setKycBank]=useState(''); const [kycAcct,setKycAcct]=useState(''); const [kycAcct2,setKycAcct2]=useState(''); const [kycIfsc,setKycIfsc]=useState(''); const [kycBranch,setKycBranch]=useState(''); const [kycPan,setKycPan]=useState(''); const [kycAadhaar,setKycAadhaar]=useState(''); const [kycGstin,setKycGstin]=useState('');
+ const [kycMsg,setKycMsg]=useState(''); const [kycErr,setKycErr]=useState(''); const [kycSaving,setKycSaving]=useState(false);
  useEffect(()=>{ (async()=>{
    if(!isSupabaseConfigured){ setRealMode(false); setLoading(false); return; }
    const sb=createClient(); const { data:{user: sbUser} } = await sb.auth.getUser();
@@ -26,11 +30,26 @@ export default function Seller(){
      setShopName(mine.shop? mine.shop.name : null); setShopApproved(Boolean(mine.shop?.is_approved));
      setRealProducts(mine.products||[]);
      if(cats.data) setCategories(cats.data as Category[]);
+     const kycRes = await fetch('/api/seller/kyc').then(r=>r.json()).catch(()=>({kyc:null}));
+     if(kycRes.kyc) setKyc(kycRes.kyc);
    }catch(e:any){ setErr(e.message||'Could not load your listings'); }
    setLoading(false);
  })(); },[]);
  const mine = realMode ? realProducts : list.filter(p=>p.shop_id===SHOPS[0].id);
  const sales = mine.reduce((a,p)=>a+p.sales*p.price,0);
+ const submitKyc = async (e:React.FormEvent)=>{
+   e.preventDefault(); setKycMsg(''); setKycErr('');
+   if(kycAcct!==kycAcct2){ setKycErr('Account numbers do not match — please re-enter them.'); return; }
+   setKycSaving(true);
+   try{
+     const res = await fetch('/api/seller/kyc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bank_account_holder:kycHolder, bank_name:kycBank, account_number:kycAcct, ifsc:kycIfsc, branch:kycBranch, pan_number:kycPan, aadhaar_number:kycAadhaar, gstin:kycGstin})});
+     const data = await res.json();
+     if(!res.ok) throw new Error(data.error||'Could not save KYC');
+     setKyc(data.kyc); setKycMsg('✓ KYC submitted — pending admin verification. Your status will change to Verified once the admin approves it.');
+     setKycAcct(''); setKycAcct2(''); setKycPan(''); setKycAadhaar(''); setKycGstin('');
+   }catch(e:any){ setKycErr(e.message||'Could not save KYC'); }
+   setKycSaving(false);
+ };
  const submit = async (e:React.FormEvent)=>{
    e.preventDefault(); setMsg(''); setErr('');
    if(!title.trim()||!price){ setErr('Title and price are required.'); return; }
@@ -56,6 +75,29 @@ export default function Seller(){
  {loading && <p className="text-sm text-gray-500 mt-2">Loading your listings…</p>}
  {err && <p className="text-sm text-red-600 mt-2">{err}</p>}
  <div className="grid grid-cols-3 gap-2 mt-3">{[[money(sales),'Earnings'],[mine.reduce((a,p)=>a+p.sales,0),'Sales'],[mine.length,'Listings']].map(([v,l])=><div key={l as string} className="bg-white rounded-2xl border p-3 text-center"><p className="font-bold text-sm">{v}</p><p className="text-[11px] text-gray-500">{l}</p></div>)}</div>
+ <h2 className="font-bold mt-5">Bank account &amp; KYC 🏦</h2>
+ {realMode===false && <p className="text-sm text-gray-500 mt-1">Sign in to add your bank account and complete KYC — this is how you become a verified seller.</p>}
+ {realMode && <div className="bg-white rounded-2xl border p-4 mt-2 space-y-3">
+  <div className="flex items-center justify-between"><p className="text-sm font-medium">Verification status</p>{!kyc && <span className="text-xs px-2 py-1 rounded-full bg-gray-100 text-gray-700">Not submitted</span>}{kyc?.status==='pending' && <span className="text-xs px-2 py-1 rounded-full bg-amber-100 text-amber-800">Pending verification</span>}{kyc?.status==='approved' && <span className="text-xs px-2 py-1 rounded-full bg-green-100 text-green-800">✓ Verified seller</span>}{kyc?.status==='rejected' && <span className="text-xs px-2 py-1 rounded-full bg-red-100 text-red-800">Rejected — please resubmit</span>}</div>
+  {kyc && <div className="text-sm bg-gray-50 rounded-xl p-3 space-y-1"><p><b>{kyc.bank_account_holder}</b> · {kyc.bank_name}</p><p className="text-gray-600">Account {kyc.account_number} · IFSC {kyc.ifsc}{kyc.branch?` · ${kyc.branch}`:''}</p><p className="text-gray-600">PAN {kyc.pan_number} · Aadhaar {kyc.aadhaar_number}{kyc.gstin?` · GSTIN ${kyc.gstin}`:''}</p></div>}
+  {kyc?.status==='rejected' && kyc.admin_note && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2">Admin note: {kyc.admin_note}</p>}
+  {kyc?.status==='approved' && <p className="text-sm text-green-700">✓ Verified — your payouts will go to this bank account. To change bank details, submit the form again (status returns to Pending until the admin re-approves).</p>}
+  {kyc?.status==='pending' && <p className="text-sm text-amber-700">Your details are with the admin for verification. Re-submitting replaces your saved details and resets the status to Pending.</p>}
+  <p className="text-xs text-gray-500">🔒 Bank details are used only for payouts and are visible only to you and the admin. Full account / Aadhaar numbers are never shown on screen.</p>
+  <form className="space-y-3" onSubmit={submitKyc}>
+   <label className="block text-sm">Account holder name<input value={kycHolder} onChange={e=>setKycHolder(e.target.value)} placeholder="Name as per bank account" className="w-full border rounded-xl px-3 py-3 mt-1"/></label>
+   <label className="block text-sm">Bank name<input value={kycBank} onChange={e=>setKycBank(e.target.value)} placeholder="e.g. State Bank of India" className="w-full border rounded-xl px-3 py-3 mt-1"/></label>
+   <label className="block text-sm">Account number<input value={kycAcct} onChange={e=>setKycAcct(e.target.value)} inputMode="numeric" placeholder="9–18 digits" className="w-full border rounded-xl px-3 py-3 mt-1"/></label>
+   <label className="block text-sm">Confirm account number<input value={kycAcct2} onChange={e=>setKycAcct2(e.target.value)} inputMode="numeric" placeholder="Re-enter account number" className="w-full border rounded-xl px-3 py-3 mt-1"/></label>
+   <div className="flex gap-2"><label className="block text-sm flex-1">IFSC<input value={kycIfsc} onChange={e=>setKycIfsc(e.target.value.toUpperCase())} placeholder="SBIN0123456" className="w-full border rounded-xl px-3 py-3 mt-1"/></label><label className="block text-sm flex-1">Branch (optional)<input value={kycBranch} onChange={e=>setKycBranch(e.target.value)} placeholder="Branch name" className="w-full border rounded-xl px-3 py-3 mt-1"/></label></div>
+   <label className="block text-sm">PAN number<input value={kycPan} onChange={e=>setKycPan(e.target.value.toUpperCase())} placeholder="ABCDE1234F" className="w-full border rounded-xl px-3 py-3 mt-1"/></label>
+   <label className="block text-sm">Aadhaar number<input value={kycAadhaar} onChange={e=>setKycAadhaar(e.target.value)} inputMode="numeric" placeholder="12 digits" className="w-full border rounded-xl px-3 py-3 mt-1"/></label>
+   <label className="block text-sm">GSTIN (optional)<input value={kycGstin} onChange={e=>setKycGstin(e.target.value.toUpperCase())} placeholder="15-character GSTIN, if you have one" className="w-full border rounded-xl px-3 py-3 mt-1"/></label>
+   {kycMsg&&<p className="text-sm text-green-700">{kycMsg}</p>}{kycErr&&<p className="text-sm text-red-600">{kycErr}</p>}
+   <button disabled={kycSaving} className="w-full bg-nest-600 text-white font-semibold py-3 rounded-full disabled:opacity-50">{kycSaving?'Saving…':(kyc?'Update bank details & KYC':'Submit bank details & KYC')}</button>
+  </form>
+  <p className="text-xs text-gray-400">Document upload (PAN / Aadhaar card photos) coming next — for now only numbers are collected.</p>
+ </div>}
  <h2 className="font-bold mt-5">Add a product</h2>
  <form className="bg-white rounded-2xl border p-4 mt-2 space-y-3" onSubmit={submit}>
   <label className="block text-sm">Title<input value={title} onChange={e=>setTitle(e.target.value)} className="w-full border rounded-xl px-3 py-3 mt-1"/></label>
