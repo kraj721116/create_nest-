@@ -4,6 +4,7 @@ import { createServerSupabase } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { clean, isPrice, isQty } from '@/lib/validation';
 import { fetchCouponByCode, isValidCodeFormat, validateCoupon } from '@/lib/coupons';
+import { SETTING_DEFAULTS, getNumberSetting, getPlatformSettings } from '@/lib/settings';
 // POST /api/orders — creates order + order_items + pending payment atomically.
 // Server validates prices from the DB (never trusts client prices) and never marks paid here.
 // A coupon code, when sent, is re-validated server-side against the real DB subtotal
@@ -21,8 +22,23 @@ export async function POST(req: Request){
     const ids = items.map(i=>i.product_id);
     const { data: products, error } = await sb.from('products').select('id,price,shipping_fee,product_type,status,stock,shop_id,title').in('id',ids).eq('status','approved');
     if(error) throw error;
-    let total=0; const rows=[];
-    for(const it of items){ const p=products?.find(x=>x.id===it.product_id); if(!p) return NextResponse.json({error:`Product ${it.product_id} unavailable`},{status:400}); if(p.product_type==='physical'&&p.stock<it.qty) return NextResponse.json({error:`${clean(p.title)} is out of stock`},{status:400}); total+=p.price*it.qty+(p.product_type==='physical'?p.shipping_fee*it.qty:0); rows.push({product_id:p.id,shop_id:p.shop_id,product_title:p.title,price:p.price,qty:it.qty,product_type:p.product_type}); }
+    // Platform settings (server-side, with safe fallbacks when the table is
+    // not seeded yet or the service key is missing — e.g. local dev). The
+    // settings never come from the client.
+    let settings = { ...SETTING_DEFAULTS };
+    try { settings = await getPlatformSettings(createAdminClient()); } catch { /* defaults */ }
+    const defaultShippingFee = getNumberSetting(settings, 'default_shipping_fee');
+    const freeAbove = getNumberSetting(settings, 'free_delivery_above');
+    const minOrder = getNumberSetting(settings, 'min_order_amount');
+    // NOTE: platform_fee_percent is stored for future use only and is NEVER
+    // applied to an order total here — CreateNest charges no platform fee yet.
+    let subtotal=0; let shipping=0; const rows=[];
+    for(const it of items){ const p=products?.find(x=>x.id===it.product_id); if(!p) return NextResponse.json({error:`Product ${it.product_id} unavailable`},{status:400}); if(p.product_type==='physical'&&p.stock<it.qty) return NextResponse.json({error:`${clean(p.title)} is out of stock`},{status:400}); subtotal+=p.price*it.qty; if(p.product_type==='physical'){ const fee = p.shipping_fee ?? defaultShippingFee; shipping+=fee*it.qty; } rows.push({product_id:p.id,shop_id:p.shop_id,product_title:p.title,price:p.price,qty:it.qty,product_type:p.product_type}); }
+    // Minimum order is enforced on the subtotal (before shipping/discount).
+    if(minOrder>0 && subtotal<minOrder) return NextResponse.json({error:`Minimum order amount is ₹${minOrder}. Add more to your cart to continue.`},{status:400});
+    // Free delivery: subtotal at or above the threshold (when set) waives all shipping.
+    if(freeAbove>0 && subtotal>=freeAbove) shipping=0;
+    let total = Math.round((subtotal+shipping)*100)/100;
     if(!isPrice(total)) return NextResponse.json({error:'Invalid total'},{status:400});
     // Coupon: re-validate server-side against the real DB subtotal. The discount
     // is computed here, never taken from the client.

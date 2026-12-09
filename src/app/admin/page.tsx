@@ -14,7 +14,7 @@ type Coupon = { id:string; code:string; discount_type:string; discount_value:num
 const OWNER_EMAIL = 'kraj721116@gmail.com';
 const ORDER_STATUSES = ['pending_payment','paid','processing','shipped','delivered','cancelled','refunded'];
 export default function Admin(){
- const [tab,setTab]=useState<'overview'|'products'|'sellers'|'payments'|'kyc'|'categories'|'coupons'|'orders'|'refunds'|'reports'|'users'>('overview');
+ const [tab,setTab]=useState<'overview'|'products'|'sellers'|'payments'|'kyc'|'categories'|'coupons'|'orders'|'refunds'|'reports'|'users'|'settings'>('overview');
  const [products,setProducts]=useState<AdminProduct[]>([]); const [shops,setShops]=useState<AdminShop[]>([]);
  const [payments,setPayments]=useState<AdminPayment[]>([]); const [kycList,setKycList]=useState<KycRecord[]>([]); const [stats,setStats]=useState<Stats|null>(null);
  const [categories,setCategories]=useState<Category[]>([]); const [orders,setOrders]=useState<AdminOrder[]>([]);
@@ -22,13 +22,15 @@ export default function Admin(){
  const [users,setUsers]=useState<AdminUser[]>([]); const [coupons,setCoupons]=useState<Coupon[]>([]); const [orderFilter,setOrderFilter]=useState('all');
  const [catName,setCatName]=useState(''); const [catIcon,setCatIcon]=useState('🛍️');
  const [cpCode,setCpCode]=useState(''); const [cpType,setCpType]=useState<'percent'|'fixed'>('percent'); const [cpValue,setCpValue]=useState(''); const [cpMin,setCpMin]=useState(''); const [cpMax,setCpMax]=useState(''); const [cpLimit,setCpLimit]=useState(''); const [cpFrom,setCpFrom]=useState(''); const [cpUntil,setCpUntil]=useState('');
+ const [stSite,setStSite]=useState('CreateNest'); const [stEmail,setStEmail]=useState('support@createnest.in'); const [stShip,setStShip]=useState('0'); const [stFree,setStFree]=useState('0'); const [stMin,setStMin]=useState('0'); const [stFee,setStFee]=useState('0');
  const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [notice,setNotice]=useState('');
  const load = async ()=>{
    try{
-     const [res, payRes, kycRes, catRes, ordRes, refRes, repRes, usrRes, cpRes] = await Promise.all([
+     const [res, payRes, kycRes, catRes, ordRes, refRes, repRes, usrRes, cpRes, stRes] = await Promise.all([
        fetch('/api/admin/products'), fetch('/api/admin/payments/verify'), fetch('/api/admin/kyc'),
        fetch('/api/admin/categories'), fetch('/api/admin/orders'), fetch('/api/admin/refunds'),
        fetch('/api/admin/reports'), fetch('/api/admin/users'), fetch('/api/admin/coupons'),
+       fetch('/api/admin/settings'),
      ]);
      const data = await res.json();
      if(!res.ok) throw new Error(data.error||'Could not load admin data');
@@ -49,6 +51,8 @@ export default function Admin(){
      if(usrRes.ok) setUsers(usrData.users||[]);
      const cpData = await cpRes.json();
      if(cpRes.ok) setCoupons(cpData.coupons||[]);
+     const stData = await stRes.json();
+     if(stRes.ok && stData.settings){ const s=stData.settings; setStSite(s.site_name||'CreateNest'); setStEmail(s.support_email||'support@createnest.in'); setStShip(String(s.default_shipping_fee ?? '0')); setStFree(String(s.free_delivery_above ?? '0')); setStMin(String(s.min_order_amount ?? '0')); setStFee(String(s.platform_fee_percent ?? '0')); }
    }catch(e:any){ setError(e.message||'Could not load admin data'); }
    setLoading(false);
  };
@@ -191,12 +195,19 @@ export default function Admin(){
    if(!res.ok){ setError(data.error||'Could not delete coupon'); return; }
    setCoupons(coupons.filter(x=>x.id!==c.id)); setNotice(`Coupon ${c.code} deleted.`);
  };
+ const saveSettings = async ()=>{
+   setNotice(''); setError('');
+   const res = await fetch('/api/admin/settings',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({settings:{site_name:stSite.trim(), support_email:stEmail.trim(), default_shipping_fee:Number(stShip)||0, free_delivery_above:Number(stFree)||0, min_order_amount:Number(stMin)||0, platform_fee_percent:Number(stFee)||0}})});
+   const data = await res.json();
+   if(!res.ok){ setError(data.error||'Could not save settings'); return; }
+   setNotice('Settings saved — checkout and the header/footer use the new values.');
+ };
  const pending = products.filter(p=>p.status==='pending');
  const pendingKyc = kycList.filter(k=>k.status==='pending');
  const pendingRefunds = refunds.filter(r=>r.status==='requested');
  const shownOrders = orderFilter==='all' ? orders : orders.filter(o=>o.status===orderFilter);
  const isVerifiedSeller = (owner_id:string)=> kycList.some(k=>k.user_id===owner_id && k.status==='approved');
- const tabs = ['overview','products','sellers','payments','kyc','categories','coupons','orders','refunds','reports','users'] as const;
+ const tabs = ['overview','products','sellers','payments','kyc','categories','coupons','orders','refunds','reports','users','settings'] as const;
  return <main className="px-4 pt-4"><h1 className="font-bold text-xl">Admin dashboard 🛡️</h1><p className="text-xs text-red-600 mt-1">Restricted area — admin only (server-guarded by middleware and API role checks).</p>
  {loading && <p className="text-sm text-gray-500 mt-3">Loading live data from Supabase…</p>}
  {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-3">{error}</p>}
@@ -259,5 +270,19 @@ export default function Admin(){
    {users.length===0 && !loading && <p className="text-sm text-gray-500">No users yet.</p>}
    <div className="overflow-x-auto"><div className="bg-white rounded-2xl border min-w-[560px]">{users.map(u=><div key={u.id} className="flex justify-between items-center px-3 py-2 border-b last:border-b-0 gap-2"><div className="min-w-0"><p className="text-sm font-medium truncate">{u.email} {u.email===OWNER_EMAIL && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Owner</span>}</p><p className="text-xs text-gray-500">{u.full_name||'—'} · {u.role}{u.is_suspended?' · 🚫 Suspended':''} · Joined {new Date(u.created_at).toLocaleDateString()}</p></div>{u.email===OWNER_EMAIL ? <span className="text-[11px] text-gray-400 shrink-0">Cannot suspend</span> : <button onClick={()=>toggleSuspend(u)} className={`text-xs px-3 py-2 rounded-full shrink-0 ${u.is_suspended?'bg-green-600 text-white':'bg-red-600 text-white'}`}>{u.is_suspended?'Unsuspend':'Suspend'}</button>}</div>)}</div></div>
    <p className="text-[11px] text-gray-400">Suspending blocks a user from listing products, submitting KYC and opening the admin area. Roles can never be changed from here — only the owner is admin.</p>
+ </div>}
+ {tab==='settings'&&<div className="mt-3 space-y-2">
+   <div className="bg-white rounded-2xl border p-3 space-y-2">
+     <p className="text-sm font-medium">Platform settings</p>
+     <p className="text-xs text-gray-500">These values are used live by checkout (minimum order, free delivery) and by the header/footer (site name, support email). Nothing here is hardcoded in the code.</p>
+     <label className="block text-xs text-gray-500">Site name<input value={stSite} onChange={e=>setStSite(e.target.value)} placeholder="CreateNest" className="w-full border rounded-full px-3 py-2 text-sm mt-1 text-gray-900 bg-white" /></label>
+     <label className="block text-xs text-gray-500">Support email<input value={stEmail} onChange={e=>setStEmail(e.target.value)} placeholder="support@createnest.in" inputMode="email" className="w-full border rounded-full px-3 py-2 text-sm mt-1 text-gray-900 bg-white" /></label>
+     <label className="block text-xs text-gray-500">Default shipping fee (₹) — only used when a physical product has no shipping fee set<input value={stShip} onChange={e=>setStShip(e.target.value)} inputMode="decimal" className="w-full border rounded-full px-3 py-2 text-sm mt-1 text-gray-900 bg-white" /></label>
+     <label className="block text-xs text-gray-500">Free delivery above (₹) — 0 means no free-delivery threshold<input value={stFree} onChange={e=>setStFree(e.target.value)} inputMode="decimal" className="w-full border rounded-full px-3 py-2 text-sm mt-1 text-gray-900 bg-white" /></label>
+     <label className="block text-xs text-gray-500">Minimum order (₹) — 0 means no minimum; orders below it are refused at checkout<input value={stMin} onChange={e=>setStMin(e.target.value)} inputMode="decimal" className="w-full border rounded-full px-3 py-2 text-sm mt-1 text-gray-900 bg-white" /></label>
+     <label className="block text-xs text-gray-500">Platform fee %<input value={stFee} onChange={e=>setStFee(e.target.value)} inputMode="decimal" className="w-full border rounded-full px-3 py-2 text-sm mt-1 text-gray-900 bg-white" /></label>
+     <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">Platform fee is stored only — it is currently 0 and changing it does not affect any order total yet. CreateNest charges sellers no platform fee.</p>
+     <button onClick={saveSettings} className="bg-nest-600 text-white text-sm px-4 py-2.5 rounded-full w-full">Save settings</button>
+   </div>
  </div>}
  </main>; }

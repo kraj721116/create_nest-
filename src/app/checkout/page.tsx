@@ -93,11 +93,20 @@ export default function Checkout(){
         if(sbUser){
           const res=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:lines.map(({p,line})=>({product_id:p.id,qty:line.qty})),method: useRazorpay?'razorpay':method,coupon_code:coupon?.code||undefined})});
           const data=await res.json();
-          if(!res.ok && coupon){ setCoupon(null); setCouponMsg(data.error||'Coupon could not be applied'); setRzpNote(data.error||'Coupon could not be applied'); return; }
+          if(!res.ok){
+            const msg=data.error||'Order failed';
+            // A minimum-order rejection is a real server rule (not a demo
+            // fallback): show it and stop — never create a local order for it.
+            if(msg.includes('Minimum order')){ setCoupon(null); setCouponMsg(msg); setRzpNote(msg); return; }
+            if(coupon){ setCoupon(null); setCouponMsg(msg); setRzpNote(msg); return; }
+          }
           if(res.ok && data?.order?.id){ serverOrderId=data.order.id; serverTotal=Number(data.order.total)||discountedTotal; }
         }
       }catch{ /* fall through to local order */ }
     }
+    // The server is authoritative for the total (min order, free delivery,
+    // coupon): when a server order exists, its total is the price paid.
+    if(serverOrderId) localOrder.total=serverTotal;
     addOrder({...localOrder, server_order_id: serverOrderId}); clear();
     if(serverOrderId && useRazorpay){
       const okPaid = await payWithRazorpay(serverOrderId, serverTotal);
