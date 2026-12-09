@@ -35,6 +35,12 @@ In-app notifications work out of the box — no setup needed. When an order is p
   3. Vercel → your project → Settings → Environment Variables → add `RESEND_API_KEY` (the key) and `NOTIFICATIONS_FROM_EMAIL` (e.g. `CreateNest <orders@yourdomain.com>` — must be an address Resend lets you send from).
   4. Redeploy in Vercel. New order events will now email the buyer as well as notify them in-app.
 
+## Live courier tracking (Delhivery)
+- Sellers add a tracking number + courier per order (`/seller` → Orders & Tracking). Buyers see it on `/tracking`, and when the courier is **Delhivery** the page also fetches the **live status** (current status, location, scan history) from Delhivery's tracking API: `GET https://track.delhivery.com/api/v1/packages/json/?token=<TOKEN>&waybill=<AWB>&verbose=2` (header `Authorization: Token <TOKEN>`).
+- **Live tracking is OFF until a Delhivery API token is configured.** Without it, the page honestly shows the stored tracking number + a link to the courier's website — it never invents a status.
+- **To enable it (owner only):** 1. Create a Delhivery merchant account at [delhivery.com](https://www.delhivery.com) → 2. In the Delhivery dashboard (Settings → API) generate an API token → 3. Vercel → project `create-nest-ftgf` → Settings → Environment Variables → add `DELHIVERY_API_TOKEN` (the token) → 4. Redeploy. Live status then works for Delhivery shipments booked under that account.
+- **Only Delhivery is live in this version.** DTDC, Blue Dart, India Post, Ecom Express and XpressBees stay manual: the buyer gets a link to the courier's official tracking page. No token is stored in the repo — it lives only in Vercel env vars.
+
 ## Security notes
 - Service-role key is server-only (`src/lib/supabase/admin.ts`, never imported by client code). Never expose it.
 - Roles are set only by the `handle_new_user` trigger (always `buyer`) or by an admin in SQL. RLS `WITH CHECK` blocks self role-change.
