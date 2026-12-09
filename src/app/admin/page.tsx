@@ -10,23 +10,25 @@ type AdminOrder = { id:string; buyer_id:string; buyer_email:string|null; total:n
 type Refund = { id:string; order_id:string; buyer_id:string; buyer_email:string|null; amount:number; reason:string; status:string; admin_note:string|null; created_at:string; order?:{total:number;status:string;payment_status:string}|null };
 type Report = { totals:{totalRevenue:number;orderCount:number;paidOrderCount:number;refundedAmount:number;refundedOrderCount:number}; daily:{date:string;revenue:number;orders:number}[]; topProducts:{title:string;revenue:number;qty:number}[]; topShops:{shop_id:string;shop_name:string;revenue:number}[] };
 type AdminUser = { id:string; email:string; full_name:string|null; role:string; is_suspended:boolean; created_at:string };
+type Coupon = { id:string; code:string; discount_type:string; discount_value:number; min_order_amount:number; max_discount_amount:number|null; usage_limit:number|null; used_count:number; valid_from:string|null; valid_until:string|null; is_active:boolean; created_at:string };
 const OWNER_EMAIL = 'kraj721116@gmail.com';
 const ORDER_STATUSES = ['pending_payment','paid','processing','shipped','delivered','cancelled','refunded'];
 export default function Admin(){
- const [tab,setTab]=useState<'overview'|'products'|'sellers'|'payments'|'kyc'|'categories'|'orders'|'refunds'|'reports'|'users'>('overview');
+ const [tab,setTab]=useState<'overview'|'products'|'sellers'|'payments'|'kyc'|'categories'|'coupons'|'orders'|'refunds'|'reports'|'users'>('overview');
  const [products,setProducts]=useState<AdminProduct[]>([]); const [shops,setShops]=useState<AdminShop[]>([]);
  const [payments,setPayments]=useState<AdminPayment[]>([]); const [kycList,setKycList]=useState<KycRecord[]>([]); const [stats,setStats]=useState<Stats|null>(null);
  const [categories,setCategories]=useState<Category[]>([]); const [orders,setOrders]=useState<AdminOrder[]>([]);
  const [refunds,setRefunds]=useState<Refund[]>([]); const [report,setReport]=useState<Report|null>(null);
- const [users,setUsers]=useState<AdminUser[]>([]); const [orderFilter,setOrderFilter]=useState('all');
+ const [users,setUsers]=useState<AdminUser[]>([]); const [coupons,setCoupons]=useState<Coupon[]>([]); const [orderFilter,setOrderFilter]=useState('all');
  const [catName,setCatName]=useState(''); const [catIcon,setCatIcon]=useState('🛍️');
+ const [cpCode,setCpCode]=useState(''); const [cpType,setCpType]=useState<'percent'|'fixed'>('percent'); const [cpValue,setCpValue]=useState(''); const [cpMin,setCpMin]=useState(''); const [cpMax,setCpMax]=useState(''); const [cpLimit,setCpLimit]=useState(''); const [cpFrom,setCpFrom]=useState(''); const [cpUntil,setCpUntil]=useState('');
  const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [notice,setNotice]=useState('');
  const load = async ()=>{
    try{
-     const [res, payRes, kycRes, catRes, ordRes, refRes, repRes, usrRes] = await Promise.all([
+     const [res, payRes, kycRes, catRes, ordRes, refRes, repRes, usrRes, cpRes] = await Promise.all([
        fetch('/api/admin/products'), fetch('/api/admin/payments/verify'), fetch('/api/admin/kyc'),
        fetch('/api/admin/categories'), fetch('/api/admin/orders'), fetch('/api/admin/refunds'),
-       fetch('/api/admin/reports'), fetch('/api/admin/users'),
+       fetch('/api/admin/reports'), fetch('/api/admin/users'), fetch('/api/admin/coupons'),
      ]);
      const data = await res.json();
      if(!res.ok) throw new Error(data.error||'Could not load admin data');
@@ -45,6 +47,8 @@ export default function Admin(){
      if(repRes.ok) setReport(repData);
      const usrData = await usrRes.json();
      if(usrRes.ok) setUsers(usrData.users||[]);
+     const cpData = await cpRes.json();
+     if(cpRes.ok) setCoupons(cpData.coupons||[]);
    }catch(e:any){ setError(e.message||'Could not load admin data'); }
    setLoading(false);
  };
@@ -153,12 +157,35 @@ export default function Admin(){
    setUsers(users.map(x=>x.id===u.id?{...x,is_suspended:!x.is_suspended}:x));
    setNotice(u.is_suspended ? `${u.email} unsuspended.` : `${u.email} suspended.`);
  };
+ const addCoupon = async ()=>{
+   setNotice(''); setError('');
+   const res = await fetch('/api/admin/coupons',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:cpCode.trim().toUpperCase(), discount_type:cpType, discount_value:Number(cpValue), min_order_amount:cpMin===''?0:Number(cpMin), max_discount_amount:cpMax===''?null:Number(cpMax), usage_limit:cpLimit===''?null:Number(cpLimit), valid_from:cpFrom||null, valid_until:cpUntil||null})});
+   const data = await res.json();
+   if(!res.ok){ setError(data.error||'Could not create coupon'); return; }
+   setCoupons([data.coupon,...coupons]);
+   setCpCode(''); setCpValue(''); setCpMin(''); setCpMax(''); setCpLimit(''); setCpFrom(''); setCpUntil('');
+   setNotice(`Coupon ${data.coupon.code} created — buyers can use it at checkout now.`);
+ };
+ const toggleCoupon = async (c:Coupon)=>{
+   const res = await fetch('/api/admin/coupons',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({coupon_id:c.id, is_active:!c.is_active})});
+   const data = await res.json();
+   if(!res.ok){ setError(data.error||'Could not update coupon'); return; }
+   setCoupons(coupons.map(x=>x.id===c.id?{...x,is_active:!x.is_active}:x));
+   setNotice(`Coupon ${c.code} ${!c.is_active?'activated':'deactivated'}.`);
+ };
+ const deleteCoupon = async (c:Coupon)=>{
+   if(!confirm(`Delete coupon ${c.code}?`)) return;
+   const res = await fetch('/api/admin/coupons',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({coupon_id:c.id})});
+   const data = await res.json();
+   if(!res.ok){ setError(data.error||'Could not delete coupon'); return; }
+   setCoupons(coupons.filter(x=>x.id!==c.id)); setNotice(`Coupon ${c.code} deleted.`);
+ };
  const pending = products.filter(p=>p.status==='pending');
  const pendingKyc = kycList.filter(k=>k.status==='pending');
  const pendingRefunds = refunds.filter(r=>r.status==='requested');
  const shownOrders = orderFilter==='all' ? orders : orders.filter(o=>o.status===orderFilter);
  const isVerifiedSeller = (owner_id:string)=> kycList.some(k=>k.user_id===owner_id && k.status==='approved');
- const tabs = ['overview','products','sellers','payments','kyc','categories','orders','refunds','reports','users'] as const;
+ const tabs = ['overview','products','sellers','payments','kyc','categories','coupons','orders','refunds','reports','users'] as const;
  return <main className="px-4 pt-4"><h1 className="font-bold text-xl">Admin dashboard 🛡️</h1><p className="text-xs text-red-600 mt-1">Restricted area — admin only (server-guarded by middleware and API role checks).</p>
  {loading && <p className="text-sm text-gray-500 mt-3">Loading live data from Supabase…</p>}
  {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-3">{error}</p>}
@@ -174,6 +201,29 @@ export default function Admin(){
    <div className="bg-white rounded-2xl border p-3"><p className="text-sm font-medium">Add a category</p><div className="flex gap-2 mt-2"><input value={catIcon} onChange={e=>setCatIcon(e.target.value)} placeholder="🛍️" aria-label="Category icon" className="w-12 border rounded-full px-2 py-2 text-center text-sm" /><input value={catName} onChange={e=>setCatName(e.target.value)} placeholder="Category name" className="flex-1 border rounded-full px-3 py-2 text-sm min-w-0" /><button onClick={addCategory} className="bg-nest-600 text-white text-xs px-4 py-2 rounded-full shrink-0">Add</button></div></div>
    {categories.length===0 && !loading && <p className="text-sm text-gray-500">No categories yet.</p>}
    <div className="overflow-x-auto"><div className="bg-white rounded-2xl border min-w-[520px]">{categories.map(c=><div key={c.id} className="flex justify-between items-center px-3 py-2 border-b last:border-b-0"><div><p className="text-sm font-medium">{c.icon} {c.name}</p><p className="text-xs text-gray-500">/{c.slug} · {c.product_count} product(s)</p></div><div className="flex gap-2"><button onClick={()=>renameCategory(c)} className="border text-xs px-3 py-2 rounded-full">Rename</button><button onClick={()=>deleteCategory(c)} className="border text-xs px-3 py-2 rounded-full text-red-600">Delete</button></div></div>)}</div></div>
+ </div>}
+ {tab==='coupons'&&<div className="mt-3 space-y-2">
+   <p className="text-xs text-gray-600 bg-white border rounded-xl px-3 py-2">Coupons apply to the whole order total. The discount is always calculated server-side — a buyer can only send the code, never a discount amount. No coupon exists by default; create one here first (e.g. WELCOME10, 10% off).</p>
+   <div className="bg-white rounded-2xl border p-3 space-y-2">
+     <p className="text-sm font-medium">Create a coupon</p>
+     <input value={cpCode} onChange={e=>setCpCode(e.target.value.toUpperCase())} placeholder="Code, e.g. WELCOME10" className="w-full border rounded-full px-3 py-2 text-sm uppercase" />
+     <div className="flex gap-2">
+       <select value={cpType} onChange={e=>setCpType(e.target.value as 'percent'|'fixed')} className="border rounded-full px-3 py-2 text-sm bg-white"><option value="percent">% off</option><option value="fixed">₹ off (fixed)</option></select>
+       <input value={cpValue} onChange={e=>setCpValue(e.target.value)} placeholder={cpType==='percent'?'Value % (1-100)':'Value ₹'} inputMode="decimal" className="flex-1 border rounded-full px-3 py-2 text-sm min-w-0" />
+     </div>
+     <div className="flex gap-2">
+       <input value={cpMin} onChange={e=>setCpMin(e.target.value)} placeholder="Min order ₹ (optional)" inputMode="decimal" className="flex-1 border rounded-full px-3 py-2 text-sm min-w-0" />
+       <input value={cpMax} onChange={e=>setCpMax(e.target.value)} placeholder="Max discount ₹ (optional)" inputMode="decimal" className="flex-1 border rounded-full px-3 py-2 text-sm min-w-0" />
+     </div>
+     <input value={cpLimit} onChange={e=>setCpLimit(e.target.value)} placeholder="Usage limit (optional, blank = unlimited)" inputMode="numeric" className="w-full border rounded-full px-3 py-2 text-sm" />
+     <div className="flex gap-2">
+       <label className="flex-1 text-xs text-gray-500">Valid from<input type="datetime-local" value={cpFrom} onChange={e=>setCpFrom(e.target.value)} className="w-full border rounded-full px-3 py-2 text-sm mt-1 bg-white" /></label>
+       <label className="flex-1 text-xs text-gray-500">Valid until<input type="datetime-local" value={cpUntil} onChange={e=>setCpUntil(e.target.value)} className="w-full border rounded-full px-3 py-2 text-sm mt-1 bg-white" /></label>
+     </div>
+     <button onClick={addCoupon} className="bg-nest-600 text-white text-sm px-4 py-2.5 rounded-full w-full">Create coupon</button>
+   </div>
+   {coupons.length===0 && !loading && <p className="text-sm text-gray-500">No coupons yet — create your first one above.</p>}
+   {coupons.map(c=><div key={c.id} className="bg-white rounded-2xl border p-3"><div className="flex justify-between items-start gap-2"><div className="min-w-0"><p className="text-sm font-medium">{c.code} <span className={`text-xs px-2 py-0.5 rounded-full ${c.is_active?'bg-green-100 text-green-800':'bg-gray-200 text-gray-700'}`}>{c.is_active?'Active':'Inactive'}</span></p><p className="text-xs text-gray-500">{c.discount_type==='percent'?`${c.discount_value}% off${c.max_discount_amount!=null?` (max ${money(c.max_discount_amount)})`:''}`:`${money(c.discount_value)} off`}{c.min_order_amount>0?` · min order ${money(c.min_order_amount)}`:''} · Used {c.used_count}{c.usage_limit!=null?` / ${c.usage_limit}`:' (unlimited)'}</p>{(c.valid_from||c.valid_until) && <p className="text-xs text-gray-500">{c.valid_from?`from ${new Date(c.valid_from).toLocaleString()}`:''}{c.valid_until?` until ${new Date(c.valid_until).toLocaleString()}`:''}</p>}</div><div className="flex gap-2 shrink-0"><button onClick={()=>toggleCoupon(c)} className="border text-xs px-3 py-2 rounded-full">{c.is_active?'Deactivate':'Activate'}</button><button onClick={()=>deleteCoupon(c)} className="border text-xs px-3 py-2 rounded-full text-red-600">Delete</button></div></div></div>)}
  </div>}
  {tab==='orders'&&<div className="mt-3 space-y-2">
    <div className="flex gap-2 overflow-x-auto no-scrollbar"><button onClick={()=>setOrderFilter('all')} className={`px-3 py-1.5 rounded-full text-xs shrink-0 ${orderFilter==='all'?'bg-nest-900 text-white':'bg-white border'}`}>All ({orders.length})</button>{ORDER_STATUSES.map(s=><button key={s} onClick={()=>setOrderFilter(s)} className={`px-3 py-1.5 rounded-full text-xs shrink-0 ${orderFilter===s?'bg-nest-900 text-white':'bg-white border'}`}>{s.replace('_',' ')} ({orders.filter(o=>o.status===s).length})</button>)}</div>

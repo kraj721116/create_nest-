@@ -21,6 +21,7 @@ function loadRazorpayScript(): Promise<boolean> {
 export default function Checkout(){
   const cart=useStore(s=>s.cart); const clear=useStore(s=>s.clearCart); const addOrder=useStore(s=>s.addOrder); const user=useStore(s=>s.user);
   const [name,setName]=useState(user?.name||''); const [phone,setPhone]=useState(''); const [addr,setAddr]=useState(''); const [city,setCity]=useState(''); const [method,setMethod]=useState<'manual'|'upi'|'card'>('manual'); const [done,setDone]=useState<any>(null); const [paid,setPaid]=useState(false); const [rzpNote,setRzpNote]=useState(''); const [paying,setPaying]=useState(false);
+  const [couponCode,setCouponCode]=useState(''); const [coupon,setCoupon]=useState<{code:string;discount:number}|null>(null); const [couponMsg,setCouponMsg]=useState(''); const [applyingCoupon,setApplyingCoupon]=useState(false);
   const r=useRouter();
   // Resolve cart lines against the seed catalogue AND live Supabase products,
   // so a real DB product (UUID id) prices and checks out instead of crashing.
@@ -28,7 +29,21 @@ export default function Checkout(){
   useEffect(()=>{ fetchLiveProducts().then(setLive).catch(()=>{}); },[]);
   const lines=useMemo(()=>cart.map(l=>({line:l,p:resolveProduct(l.productId,live)})).filter((x):x is {line:{productId:string;qty:number};p:Product}=>Boolean(x.p)).map(({line,p})=>({line,p:enrich(p)})),[cart,live]);
   const total=lines.reduce((a,{p,line})=>a+p.price*line.qty+(p.product_type==='physical'?p.shipping_fee*line.qty:0),0);
+  const discountedTotal=Math.max(0, total-(coupon?.discount||0));
   const razorpayAvailable = Boolean(RAZORPAY_KEY_ID);
+
+  async function applyCoupon(){
+    const code=couponCode.trim().toUpperCase();
+    if(!code) return;
+    setApplyingCoupon(true); setCouponMsg('');
+    try{
+      const res=await fetch('/api/coupons/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code, subtotal: total})});
+      const data=await res.json();
+      if(!res.ok) throw new Error(data.error||'Invalid coupon');
+      setCoupon({code:data.code, discount:Number(data.discount)||0}); setCouponMsg('');
+    }catch(e:any){ setCoupon(null); setCouponMsg(e.message||'Invalid coupon'); }
+    finally{ setApplyingCoupon(false); }
+  }
 
   async function payWithRazorpay(serverOrderId:string, serverTotal:number){
     // Returns true only if the server verified the payment and marked the order paid.
@@ -66,7 +81,7 @@ export default function Checkout(){
     e.preventDefault();
     if(!name||!phone||!addr||!city){alert('Please fill name, phone, address and city.');return;}
     const useRazorpay = razorpayAvailable && method!=='manual';
-    const localOrder={id:'CN-'+Math.floor(100000+Math.random()*900000),total,status:'pending_payment',payment_status:'pending',created_at:new Date().toISOString(),items:lines.map(({p,line})=>({product_id:p.id,product_title:p.title,price:p.price,qty:line.qty,product_type:p.product_type})),address:{name,phone,addr,city},method: useRazorpay?'razorpay':method};
+    const localOrder={id:'CN-'+Math.floor(100000+Math.random()*900000),total:discountedTotal,status:'pending_payment',payment_status:'pending',created_at:new Date().toISOString(),items:lines.map(({p,line})=>({product_id:p.id,product_title:p.title,price:p.price,qty:line.qty,product_type:p.product_type})),address:{name,phone,addr,city},method: useRazorpay?'razorpay':method,coupon_code:coupon?.code||null,discount_amount:coupon?.discount||0};
     // Try to create the real order in Supabase first (needed for Razorpay:
     // the server re-reads the amount from the DB and only marks paid after
     // signature verification). Seed/demo products are not in the DB, so this
@@ -76,9 +91,10 @@ export default function Checkout(){
       try{
         const sb=createClient(); const { data:{user: sbUser} } = await sb.auth.getUser();
         if(sbUser){
-          const res=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:lines.map(({p,line})=>({product_id:p.id,qty:line.qty})),method: useRazorpay?'razorpay':method})});
+          const res=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:lines.map(({p,line})=>({product_id:p.id,qty:line.qty})),method: useRazorpay?'razorpay':method,coupon_code:coupon?.code||undefined})});
           const data=await res.json();
-          if(res.ok && data?.order?.id){ serverOrderId=data.order.id; serverTotal=Number(data.order.total)||total; }
+          if(!res.ok && coupon){ setCoupon(null); setCouponMsg(data.error||'Coupon could not be applied'); setRzpNote(data.error||'Coupon could not be applied'); return; }
+          if(res.ok && data?.order?.id){ serverOrderId=data.order.id; serverTotal=Number(data.order.total)||discountedTotal; }
         }
       }catch{ /* fall through to local order */ }
     }
@@ -96,7 +112,7 @@ export default function Checkout(){
     setDone(localOrder);
   }
 
-  if(done) return <main className="p-6 text-center"><p className="text-4xl">{paid?'✅':'⏳'}</p><h1 className="font-bold text-xl mt-2">{paid?'Payment successful — order paid':'Order placed — payment pending'}</h1><p className="text-sm text-gray-600 mt-2">Order <b>{done.id}</b> · {money(done.total)}<br/>Status: <b>{paid?'Paid':'Pending verification'}</b>. {paid?'Your digital downloads are now unlocked.':'Your order will be marked Paid only after payment is verified. Digital downloads unlock then.'}</p>{rzpNote && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 mt-3">{rzpNote}</p>}{!paid && <p className="text-sm text-gray-600 mt-3">Paid manually (UPI / bank transfer)? Share your payment proof and an admin will verify it — or try Razorpay again from My orders.</p>}<Link href="/orders" className="inline-block bg-nest-600 text-white px-5 py-3 rounded-full font-semibold mt-4">View my orders</Link></main>;
+  if(done) return <main className="p-6 text-center"><p className="text-4xl">{paid?'✅':'⏳'}</p><h1 className="font-bold text-xl mt-2">{paid?'Payment successful — order paid':'Order placed — payment pending'}</h1><p className="text-sm text-gray-600 mt-2">Order <b>{done.id}</b> · {money(done.total)}{done.coupon_code && <span><br/>Coupon {done.coupon_code} — you saved {money(done.discount_amount||0)}</span>}<br/>Status: <b>{paid?'Paid':'Pending verification'}</b>. {paid?'Your digital downloads are now unlocked.':'Your order will be marked Paid only after payment is verified. Digital downloads unlock then.'}</p>{rzpNote && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3 mt-3">{rzpNote}</p>}{!paid && <p className="text-sm text-gray-600 mt-3">Paid manually (UPI / bank transfer)? Share your payment proof and an admin will verify it — or try Razorpay again from My orders.</p>}<Link href="/orders" className="inline-block bg-nest-600 text-white px-5 py-3 rounded-full font-semibold mt-4">View my orders</Link></main>;
   if(!lines.length) return <main className="p-6 text-center">Your cart is empty. <a href="/marketplace" className="text-nest-600">Shop →</a></main>;
   return <main className="px-4 pt-4 lg:pt-8 lg:max-w-2xl lg:mx-auto"><h1 className="font-bold text-xl lg:text-2xl">Checkout</h1>
     <form className="space-y-3 mt-4" onSubmit={placeOrder}>
@@ -108,9 +124,23 @@ export default function Checkout(){
       {razorpayAvailable && method!=='manual' && <p className="text-xs text-gray-500">You will pay securely with Razorpay (UPI / card / netbanking). The order is marked Paid only after Razorpay confirms the payment on our server.</p>}
       {!razorpayAvailable && <p className="text-xs text-gray-500">Online payment is not configured yet — manual payment will be used.</p>}
       {rzpNote && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3">{rzpNote}</p>}
-      <div className="bg-white border rounded-xl p-3 text-sm flex justify-between"><span>Total to pay</span><b>{money(total)}</b></div>
+      <div className="bg-white border rounded-xl p-3 text-sm">
+        <p className="font-medium">Coupon code</p>
+        <div className="flex gap-2 mt-2">
+          <input value={couponCode} onChange={e=>setCouponCode(e.target.value.toUpperCase())} placeholder="e.g. WELCOME10" aria-label="Coupon code" className="flex-1 border rounded-full px-3 py-2 text-sm min-w-0 uppercase" />
+          <button type="button" disabled={applyingCoupon||!couponCode.trim()} onClick={applyCoupon} className="bg-nest-900 text-white text-xs px-4 py-2 rounded-full shrink-0 disabled:opacity-60">{applyingCoupon?'Checking…':'Apply'}</button>
+        </div>
+        {coupon && <p className="text-green-700 mt-2">✓ {coupon.code} applied — you save {money(coupon.discount)} <button type="button" onClick={()=>{setCoupon(null);setCouponCode('');}} className="underline ml-1">Remove</button></p>}
+        {couponMsg && !coupon && <p className="text-red-600 mt-2">{couponMsg}</p>}
+        <p className="text-[11px] text-gray-400 mt-1">The discount is calculated on our server — the price you see is the price you pay.</p>
+      </div>
+      <div className="bg-white border rounded-xl p-3 text-sm space-y-1">
+        <div className="flex justify-between"><span>Subtotal</span><span>{money(total)}</span></div>
+        {coupon && <div className="flex justify-between text-green-700"><span>Coupon {coupon.code}</span><span>− {money(coupon.discount)}</span></div>}
+        <div className="flex justify-between font-bold"><span>Total to pay</span><span>{money(discountedTotal)}</span></div>
+      </div>
       {cart.length>lines.length && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3">Some cart items could not be loaded — they may be live listings still loading. Wait a moment or reload before placing your order.</p>}
-      <button disabled={paying} className="btn-glossy w-full text-white font-semibold py-4 rounded-full disabled:opacity-60">{paying?'Opening Razorpay…':`Place order · ${money(total)}`}</button>
+      <button disabled={paying} className="btn-glossy w-full text-white font-semibold py-4 rounded-full disabled:opacity-60">{paying?'Opening Razorpay…':`Place order · ${money(discountedTotal)}`}</button>
       <p className="text-[11px] text-gray-400 text-center">With Supabase connected, POST /api/orders creates the order + payment row in Postgres. Razorpay orders are created server-side from the DB amount and verified by signature — never marked paid from the client.</p>
     </form></main>;
 }

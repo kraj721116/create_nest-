@@ -1,9 +1,14 @@
 
 import { NextResponse } from 'next/server';
 import { createServerSupabase } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { clean, isPrice, isQty } from '@/lib/validation';
+import { fetchCouponByCode, isValidCodeFormat, validateCoupon } from '@/lib/coupons';
 // POST /api/orders — creates order + order_items + pending payment atomically.
 // Server validates prices from the DB (never trusts client prices) and never marks paid here.
+// A coupon code, when sent, is re-validated server-side against the real DB subtotal
+// and the discount is computed server-side — the client discount is never trusted.
+// The discounted total is what is stored on the order/payment and what Razorpay charges.
 export async function POST(req: Request){
   try{
     const sb = createServerSupabase();
@@ -19,12 +24,30 @@ export async function POST(req: Request){
     let total=0; const rows=[];
     for(const it of items){ const p=products?.find(x=>x.id===it.product_id); if(!p) return NextResponse.json({error:`Product ${it.product_id} unavailable`},{status:400}); if(p.product_type==='physical'&&p.stock<it.qty) return NextResponse.json({error:`${clean(p.title)} is out of stock`},{status:400}); total+=p.price*it.qty+(p.product_type==='physical'?p.shipping_fee*it.qty:0); rows.push({product_id:p.id,shop_id:p.shop_id,product_title:p.title,price:p.price,qty:it.qty,product_type:p.product_type}); }
     if(!isPrice(total)) return NextResponse.json({error:'Invalid total'},{status:400});
-    const { data: order, error: oErr } = await sb.from('orders').insert({buyer_id:user.id,shipping_address_id:body.shipping_address_id||null,total,status:'pending_payment',payment_status:'pending'}).select().single();
+    // Coupon: re-validate server-side against the real DB subtotal. The discount
+    // is computed here, never taken from the client.
+    let couponCode: string|null = null; let discount = 0; let couponId: string|null = null;
+    if(body.coupon_code){
+      if(!isValidCodeFormat(body.coupon_code)) return NextResponse.json({error:'Invalid coupon code'},{status:400});
+      const admin = createAdminClient();
+      const coupon = await fetchCouponByCode(admin, body.coupon_code);
+      const result = validateCoupon(coupon, total);
+      if(!result.ok) return NextResponse.json({error:result.error},{status:400});
+      couponCode = result.coupon.code; discount = result.discount; couponId = result.coupon.id;
+    }
+    const discountedTotal = Math.max(0, Math.round((total - discount) * 100) / 100);
+    const { data: order, error: oErr } = await sb.from('orders').insert({buyer_id:user.id,shipping_address_id:body.shipping_address_id||null,total:discountedTotal,coupon_code:couponCode,discount_amount:discount,status:'pending_payment',payment_status:'pending'}).select().single();
     if(oErr) throw oErr;
     const { error: iErr } = await sb.from('order_items').insert(rows.map(r=>({...r,order_id:order.id})));
     if(iErr) throw iErr;
-    const { data: pay, error: pErr } = await sb.from('payments').insert({order_id:order.id,method:body.method||'manual',amount:total,status:'pending'}).select().single();
+    const { data: pay, error: pErr } = await sb.from('payments').insert({order_id:order.id,method:body.method||'manual',amount:discountedTotal,status:'pending'}).select().single();
     if(pErr) throw pErr;
+    // Count the coupon use only now that the order + items + payment all exist.
+    if(couponId){
+      const admin = createAdminClient();
+      const { data: cur } = await admin.from('coupons').select('used_count').eq('id',couponId).single();
+      if(cur) await admin.from('coupons').update({used_count:Number(cur.used_count)+1}).eq('id',couponId);
+    }
     return NextResponse.json({order,payment:pay},{status:201});
   }catch(e:any){ return NextResponse.json({error:e.message||'Order failed'},{status:500}); }
 }
