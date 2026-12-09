@@ -1,10 +1,18 @@
-
+'use client';
+import { useEffect, useState } from 'react';
 import Link from 'next/link'; import ProductCard from '@/components/ProductCard'; import CategoryRow from '@/components/CategoryRow';
 import { APPROVED, SHOPS } from '@/data/seed';
+import { fetchLiveProducts, mergeProducts } from '@/lib/live-products';
+import type { Product } from '@/lib/types';
 export default function Home(){
-  const trending=[...APPROVED].sort((a,b)=>b.sales-a.sales).slice(0,6);
-  const recommended=[...APPROVED].sort((a,b)=>b.rating-a.rating).slice(0,4);
-  const digital=APPROVED.filter(p=>p.product_type==='digital').slice(0,4);
+  const [live,setLive]=useState<Product[]>([]);
+  useEffect(()=>{ fetchLiveProducts().then(setLive).catch(()=>{}); },[]);
+  // Real (live) products first so a seller's approved listing is visible
+  // immediately; the seed catalogue follows underneath.
+  const all=mergeProducts(live);
+  const trending=[...all].sort((a,b)=>(b.is_live?1:0)-(a.is_live?1:0)||b.sales-a.sales).slice(0,6);
+  const recommended=[...all].sort((a,b)=>(b.is_live?1:0)-(a.is_live?1:0)||b.rating-a.rating).slice(0,4);
+  const digital=all.filter(p=>p.product_type==='digital').slice(0,4);
   return <main>
     <section className="px-4 pt-4"><div className="bg-nest-900 text-white rounded-3xl p-5">
       <p className="text-xs tracking-widest uppercase opacity-70">Handmade · Digital · Small-batch</p>
@@ -12,6 +20,9 @@ export default function Home(){
       <p className="text-sm opacity-80 mt-2">Shop 1,000s of independent makers — crafts you can hold, files you can download instantly.</p>
       <div className="flex gap-2 mt-4"><Link href="/marketplace" className="bg-white text-nest-900 font-semibold px-4 py-3 rounded-full text-sm">Shop now</Link><Link href="/marketplace?type=digital" className="border border-white/40 px-4 py-3 rounded-full text-sm">Digital picks ↓</Link></div>
     </div></section>
+    {live.length>0 && <section className="px-4 mt-6"><div className="flex justify-between items-baseline"><h2 className="font-bold text-lg">Live from sellers ✨</h2><Link href="/marketplace" className="text-sm text-nest-600">See all →</Link></div>
+      <p className="text-xs text-emerald-700 mt-1">● Live — real listings from approved sellers, ready to buy.</p>
+      <div className="grid grid-cols-2 gap-3 mt-3">{live.slice(0,4).map(p=><ProductCard key={p.id} p={p}/>)}</div></section>}
     <h2 className="px-4 pt-5 font-bold">Shop by category</h2><CategoryRow />
     <section className="px-4"><div className="flex justify-between items-baseline"><h2 className="font-bold text-lg">Trending now 🔥</h2><Link href="/marketplace?sort=popular" className="text-sm text-nest-600">See all →</Link></div>
       <div className="grid grid-cols-2 gap-3 mt-3">{trending.map(p=><ProductCard key={p.id} p={p}/>)}</div></section>

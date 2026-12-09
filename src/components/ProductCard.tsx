@@ -9,11 +9,12 @@ export default function ProductCard({p}:{p:Product}){
       <Link href={`/product/${p.id}`}><Image src={p.images[0]?.url||''} alt={p.title} fill className="object-cover" sizes="50vw" /></Link>
       {p.product_type==='digital' && <span className="absolute top-2 left-2 bg-black/75 text-white text-[10px] px-2 py-1 rounded-full">⬇ Instant download</span>}
       {p.compare_at_price && <span className="absolute top-2 right-10 bg-red-600 text-white text-[10px] px-2 py-1 rounded-full">-{Math.round((1-p.price/p.compare_at_price)*100)}%</span>}
+      {p.is_live && <span className="absolute bottom-2 left-2 bg-emerald-600 text-white text-[10px] font-semibold px-2 py-1 rounded-full">● Live</span>}
       <button aria-label="Save to favourites" onClick={()=>toggleWish(p.id)} className="absolute top-2 right-2 w-9 h-9 bg-white rounded-full shadow grid place-items-center text-lg">{wished?'❤️':'🤍'}</button>
     </div>
     <div className="p-3">
       <Link href={`/product/${p.id}`}><h3 className="text-[13px] font-medium leading-snug line-clamp-2 min-h-[36px]">{p.title}</h3></Link>
-      <p className="text-[11px] text-gray-500 truncate mt-1">{p.shop?.name} · {p.review_count>0?`★ ${p.rating} (${p.review_count})`:'New'}</p>
+      <p className="text-[11px] text-gray-500 truncate mt-1">{p.is_live && <span className="text-emerald-700 font-semibold">● Live · </span>}{p.shop?.name} · {p.review_count>0?`★ ${p.rating} (${p.review_count})`:'New'}</p>
       <div className="flex items-center justify-between mt-2">
         <span className="font-bold text-[15px]">{money(p.price)}</span>
         <button onClick={()=>add(p.id)} className="bg-nest-600 text-white text-xs font-semibold px-3 py-2 rounded-full min-h-0">Add</button>

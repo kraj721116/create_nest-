@@ -1,16 +1,29 @@
-
 'use client';
-import { useParams } from 'next/navigation'; import Link from 'next/link'; import { useState } from 'react'; import { productById, enrich, PRODUCTS } from '@/data/seed'; import { money } from '@/lib/format'; import { useStore } from '@/store/useStore';
+import { useParams } from 'next/navigation'; import Link from 'next/link'; import { useEffect, useState } from 'react'; import { productById, enrich, PRODUCTS } from '@/data/seed'; import { money } from '@/lib/format'; import { useStore } from '@/store/useStore';
+import { fetchLiveProduct, fetchLiveProducts } from '@/lib/live-products';
+import type { Product } from '@/lib/types';
 export default function ProductPage(){
-  const { id } = useParams(); const raw = productById(String(id)); const [qty,setQty]=useState(1); const [tab,setTab]=useState<'details'|'reviews'|'shipping'>('details');
-  const add=useStore(s=>s.addToCart); const toggleWish=useStore(s=>s.toggleWish); const wished=useStore(s=>s.wishlist.includes(String(id))); const reviews=useStore(s=>s.reviews[String(id)]||[]); const addReview=useStore(s=>s.addReview);
+  const { id } = useParams(); const pid=String(id);
+  // Seed products resolve instantly; real DB products (UUID ids) are fetched
+  // from GET /api/products?id=… — without this the page 404'd for every real listing.
+  const [live,setLive]=useState<Product|null>(null); const [loading,setLoading]=useState(false);
+  const seedRaw = productById(pid);
+  useEffect(()=>{ if(seedRaw) return; let on=true; setLoading(true); fetchLiveProduct(pid).then(p=>{ if(on) setLive(p); }).catch(()=>{}).finally(()=>{ if(on) setLoading(false); }); return ()=>{ on=false; }; },[pid]);
+  const [liveRelated,setLiveRelated]=useState<Product[]>([]);
+  useEffect(()=>{ fetchLiveProducts().then(setLiveRelated).catch(()=>{}); },[]);
+  const [qty,setQty]=useState(1); const [tab,setTab]=useState<'details'|'reviews'|'shipping'>('details');
+  const add=useStore(s=>s.addToCart); const toggleWish=useStore(s=>s.toggleWish); const wished=useStore(s=>s.wishlist.includes(pid)); const reviews=useStore(s=>s.reviews[pid]||[]); const addReview=useStore(s=>s.addReview);
   const [rating,setRating]=useState(5); const [comment,setComment]=useState('');
+  if(!seedRaw && loading) return <main className="p-6 text-center"><p className="text-3xl">⏳</p><p className="font-bold mt-2">Loading product…</p></main>;
+  const raw = seedRaw || live;
   if(!raw) return <main className="p-6 text-center"><p className="text-3xl">😕</p><p className="font-bold mt-2">Product not found</p><Link href="/marketplace" className="text-nest-600">Back to marketplace →</Link></main>;
-  const p=enrich(raw); const related=PRODUCTS.filter(x=>x.id!==p.id && x.category_id===p.category_id).map(enrich);
+  const p=enrich(raw);
+  const related=[...liveRelated.filter(x=>x.id!==p.id && x.category_id===p.category_id), ...PRODUCTS.filter(x=>x.id!==p.id && x.category_id===p.category_id)].map(enrich).filter((x,i,a)=>a.findIndex(y=>y.id===x.id)===i);
   return <main className="pb-4">
     <img src={p.images[0]?.url} alt={p.title} className="w-full aspect-square object-cover" />
     <div className="px-4 pt-4">
       <div className="flex justify-between gap-2"><h1 className="font-bold text-xl leading-snug">{p.title}</h1><button onClick={()=>toggleWish(p.id)} aria-label="Save" className="text-2xl h-9">{wished?'❤️':'🤍'}</button></div>
+      {p.is_live && <p className="mt-1"><span className="bg-emerald-600 text-white text-[11px] font-semibold px-2 py-1 rounded-full">● Live listing</span></p>}
       <p className="text-sm text-gray-500 mt-1">★ {p.rating||'New'} {p.review_count>0&&`(${p.review_count} reviews)`} · {p.sales} sold · by <Link href={`/shop/${p.shop_id}`} className="text-nest-600 underline">{p.shop?.name}</Link></p>
       <p className="text-2xl font-bold mt-3">{money(p.price)} {p.compare_at_price&&<span className="text-base text-gray-400 line-through font-normal">{money(p.compare_at_price)}</span>}</p>
       <p className="text-xs mt-1">{p.product_type==='digital'?'⚡ Instant download after verified payment':'📦 Ships in 2–3 days · + '+money(p.shipping_fee)+' shipping · Stock: '+p.stock}</p>

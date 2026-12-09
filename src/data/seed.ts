@@ -29,5 +29,5 @@ export const PRODUCTS: Product[] = [
 ];
 export const shopById=(id:string)=>SHOPS.find(s=>s.id===id);
 export const productById=(id:string)=>PRODUCTS.find(p=>p.id===id);
-export function enrich(p:Product):Product{ return {...p, shop:shopById(p.shop_id), category:CATEGORIES.find(c=>c.id===p.category_id)}; }
+export function enrich(p:Product):Product{ return {...p, shop:p.shop||shopById(p.shop_id), category:p.category||CATEGORIES.find(c=>c.id===p.category_id)}; }
 export const APPROVED = PRODUCTS.filter(p=>p.status==='approved').map(enrich);

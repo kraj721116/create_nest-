@@ -1,6 +1,8 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react'; import { useRouter } from 'next/navigation'; import { useStore } from '@/store/useStore'; import { PRODUCTS, enrich } from '@/data/seed'; import { money } from '@/lib/format'; import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import { useEffect, useMemo, useState } from 'react'; import { useRouter } from 'next/navigation'; import { useStore } from '@/store/useStore'; import { enrich } from '@/data/seed'; import { money } from '@/lib/format'; import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import { fetchLiveProducts, resolveProduct } from '@/lib/live-products';
+import type { Product } from '@/lib/types';
 
 // Razorpay Checkout is loaded dynamically only when the public key is set.
 declare global { interface Window { Razorpay?: any } }
@@ -19,7 +21,13 @@ function loadRazorpayScript(): Promise<boolean> {
 export default function Checkout(){
   const cart=useStore(s=>s.cart); const clear=useStore(s=>s.clearCart); const addOrder=useStore(s=>s.addOrder); const user=useStore(s=>s.user);
   const [name,setName]=useState(user?.name||''); const [phone,setPhone]=useState(''); const [addr,setAddr]=useState(''); const [city,setCity]=useState(''); const [method,setMethod]=useState<'manual'|'upi'|'card'>('manual'); const [done,setDone]=useState<any>(null); const [paid,setPaid]=useState(false); const [rzpNote,setRzpNote]=useState(''); const [paying,setPaying]=useState(false);
-  const r=useRouter(); const lines=cart.map(l=>({line:l,p:enrich(PRODUCTS.find(x=>x.id===l.productId)!)})); const total=lines.reduce((a,{p,line})=>a+p.price*line.qty+(p.product_type==='physical'?p.shipping_fee*line.qty:0),0);
+  const r=useRouter();
+  // Resolve cart lines against the seed catalogue AND live Supabase products,
+  // so a real DB product (UUID id) prices and checks out instead of crashing.
+  const [live,setLive]=useState<Product[]>([]);
+  useEffect(()=>{ fetchLiveProducts().then(setLive).catch(()=>{}); },[]);
+  const lines=useMemo(()=>cart.map(l=>({line:l,p:resolveProduct(l.productId,live)})).filter((x):x is {line:{productId:string;qty:number};p:Product}=>Boolean(x.p)).map(({line,p})=>({line,p:enrich(p)})),[cart,live]);
+  const total=lines.reduce((a,{p,line})=>a+p.price*line.qty+(p.product_type==='physical'?p.shipping_fee*line.qty:0),0);
   const razorpayAvailable = Boolean(RAZORPAY_KEY_ID);
 
   async function payWithRazorpay(serverOrderId:string, serverTotal:number){
@@ -101,6 +109,7 @@ export default function Checkout(){
       {!razorpayAvailable && <p className="text-xs text-gray-500">Online payment is not configured yet — manual payment will be used.</p>}
       {rzpNote && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3">{rzpNote}</p>}
       <div className="bg-white border rounded-xl p-3 text-sm flex justify-between"><span>Total to pay</span><b>{money(total)}</b></div>
+      {cart.length>lines.length && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3">Some cart items could not be loaded — they may be live listings still loading. Wait a moment or reload before placing your order.</p>}
       <button disabled={paying} className="w-full bg-nest-600 text-white font-semibold py-4 rounded-full disabled:opacity-60">{paying?'Opening Razorpay…':`Place order · ${money(total)}`}</button>
       <p className="text-[11px] text-gray-400 text-center">With Supabase connected, POST /api/orders creates the order + payment row in Postgres. Razorpay orders are created server-side from the DB amount and verified by signature — never marked paid from the client.</p>
     </form></main>;
