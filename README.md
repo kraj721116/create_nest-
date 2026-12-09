@@ -1,0 +1,53 @@
+# 🪹 CreateNest — Mobile-first Handmade & Digital Marketplace
+
+Original Etsy-inspired marketplace. **Mobile-only (360–430px)**, Next.js 14 + React 18 + TypeScript + Tailwind, Supabase Auth / Postgres / Storage with RLS. No fake transactions: an order becomes **Paid only after verified payment**.
+
+## Quick start (demo, no keys needed)
+```bash
+npm install && npm run dev   # http://localhost:3000
+npm test                     # smoke tests (pages, SQL, RLS, maths)
+npm run build                # production build
+```
+Demo mode uses the built-in seed catalogue (9 products, 3 shops) stored in `src/data/seed.ts` and local state (Zustand + persist). Auth, cart, checkout, reviews, seller listings and admin approvals all work locally so you can click through every flow.
+
+## Connect Supabase (real backend)
+1. Create a project at supabase.com → copy URL + anon key into `.env.local` (see `.env.example`).
+2. SQL Editor → run in order: `supabase/migrations/001_init.sql`, `002_rls.sql`, `003_storage.sql`.
+3. Storage → confirm buckets `product-images` (public), `shop-assets` (public), `digital-files` (**private**), `payment-proofs` (private).
+4. Make yourself admin: sign up in the app, then in SQL Editor: `update public.profiles set role='admin' where email='YOU@example.com';`
+5. Restart `npm run dev`. Real auth, RLS-protected data and signed downloads are now live.
+
+## Key flows
+| Flow | How it works |
+|---|---|
+| Buyer | Register/login → browse/search/filter → wishlist → cart → checkout (address + method) → order `pending_payment` |
+| Payment | Manual/UPI/card creates a `payments` row `pending`. Admin verifies in Admin → Payments or `POST /api/admin/payments/verify` — payment **and** order flip to `paid` together. Never client-side. |
+| Digital download | `GET /api/downloads?product=&order=` checks caller owns a **paid** order, then mints a 60s signed URL from the private `digital-files` bucket. |
+| Physical shipping | Seller adds tracking in Seller Dashboard → `shipments` row → buyer tracks in `/tracking`. Statuses: processing → shipped → delivered / cancelled / returned. |
+| Seller | Register as seller → create shop (admin approves) → add product (status `pending`) → admin approves → buyers see it. Edit/delete own listings only. |
+| Admin | `/admin` is guarded by `src/middleware.ts` (server role check) + RLS. Approve/reject sellers & products, verify payments, manage refunds, suspend users, view stats. |
+
+## Security notes
+- Service-role key is server-only (`src/lib/supabase/admin.ts`, never imported by client code). Never expose it.
+- Roles are set only by the `handle_new_user` trigger (always `buyer`) or by an admin in SQL. RLS `WITH CHECK` blocks self role-change.
+- Prices are re-read from the DB in `/api/orders` — client prices are never trusted. Inputs are validated (`src/lib/validation.ts`).
+- Downloads are never public; storage has **no** public select policy on `digital-files`.
+
+## Mobile
+Fixed 430px max-width shell, 2-column grid, 44px+ touch targets, fixed bottom nav (Home / Explore / Favourites / Cart / Profile), no horizontal scrolling, 16px inputs (no iOS zoom). Tested widths: 360 / 375 / 390 / 412 / 430.
+
+## Deploy (Vercel)
+Push to GitHub → import in Vercel → add env vars from `.env.example` → Deploy. Set Supabase Auth → URL Configuration → Site URL to your Vercel domain.
+
+## Structure
+```
+src/app/            pages (all 25 required pages) + api/ (orders, downloads, admin/*)
+src/components/     BottomNav, Header, ProductCard, CategoryRow
+src/lib/            types, format, validation, supabase/{client,server,admin}
+src/data/seed.ts    demo catalogue  •  src/store/useStore.ts  cart/wishlist/orders (persisted)
+supabase/migrations/ 001 schema+triggers · 002 RLS · 003 storage+seed categories
+scripts/test.mjs    smoke tests
+```
+
+## Testing report
+See `TESTING.md`.

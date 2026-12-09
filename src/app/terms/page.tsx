@@ -1,0 +1,2 @@
+import Link from "next/link";
+ export default function Page(){ return (<main className="px-4 pt-4"><h1 className="font-bold text-xl">Terms and Conditions</h1><p className="text-sm leading-relaxed mt-3">By using CreateNest you agree to buy and sell honestly, ship what you list, and respect makers copyright. Sellers are responsible for their listings; CreateNest may remove listings that violate policy. Prices are in INR unless stated otherwise.</p><Link href="/" className="text-nest-600 text-sm">Back home</Link></main>); }

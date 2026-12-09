@@ -1,0 +1,2 @@
+import Link from "next/link";
+ export default function Page(){ return (<main className="px-4 pt-4"><h1 className="font-bold text-xl">Refund Policy</h1><p className="text-sm leading-relaxed mt-3">Physical items: return within 7 days of delivery for a refund if the item is unused and as described. Digital items: refundable only if the file is faulty or not as described and not yet downloaded. Refunds are issued to the original payment method after admin review.</p><Link href="/" className="text-nest-600 text-sm">Back home</Link></main>); }

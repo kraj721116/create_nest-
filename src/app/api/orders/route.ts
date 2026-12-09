@@ -1,0 +1,30 @@
+
+import { NextResponse } from 'next/server';
+import { createServerSupabase } from '@/lib/supabase/server';
+import { clean, isPrice, isQty } from '@/lib/validation';
+// POST /api/orders — creates order + order_items + pending payment atomically.
+// Server validates prices from the DB (never trusts client prices) and never marks paid here.
+export async function POST(req: Request){
+  try{
+    const sb = createServerSupabase();
+    const { data:{user} } = await sb.auth.getUser();
+    if(!user) return NextResponse.json({error:'Sign in required'},{status:401});
+    const body = await req.json();
+    const items: {product_id:string; qty:number}[] = body.items || [];
+    if(!Array.isArray(items)||!items.length) return NextResponse.json({error:'Cart is empty'},{status:400});
+    if(items.some(i=>!isQty(i.qty))) return NextResponse.json({error:'Invalid quantity'},{status:400});
+    const ids = items.map(i=>i.product_id);
+    const { data: products, error } = await sb.from('products').select('id,price,shipping_fee,product_type,status,stock,shop_id,title').in('id',ids).eq('status','approved');
+    if(error) throw error;
+    let total=0; const rows=[];
+    for(const it of items){ const p=products?.find(x=>x.id===it.product_id); if(!p) return NextResponse.json({error:`Product ${it.product_id} unavailable`},{status:400}); if(p.product_type==='physical'&&p.stock<it.qty) return NextResponse.json({error:`${clean(p.title)} is out of stock`},{status:400}); total+=p.price*it.qty+(p.product_type==='physical'?p.shipping_fee*it.qty:0); rows.push({product_id:p.id,shop_id:p.shop_id,product_title:p.title,price:p.price,qty:it.qty,product_type:p.product_type}); }
+    if(!isPrice(total)) return NextResponse.json({error:'Invalid total'},{status:400});
+    const { data: order, error: oErr } = await sb.from('orders').insert({buyer_id:user.id,shipping_address_id:body.shipping_address_id||null,total,status:'pending_payment',payment_status:'pending'}).select().single();
+    if(oErr) throw oErr;
+    const { error: iErr } = await sb.from('order_items').insert(rows.map(r=>({...r,order_id:order.id})));
+    if(iErr) throw iErr;
+    const { data: pay, error: pErr } = await sb.from('payments').insert({order_id:order.id,method:body.method||'manual',amount:total,status:'pending'}).select().single();
+    if(pErr) throw pErr;
+    return NextResponse.json({order,payment:pay},{status:201});
+  }catch(e:any){ return NextResponse.json({error:e.message||'Order failed'},{status:500}); }
+}

@@ -1,0 +1,6 @@
+
+'use client';
+import { useStore } from '@/store/useStore'; import Link from 'next/link';
+const STEPS=['processing','shipped','delivered'];
+export default function Tracking(){ const orders=useStore(s=>s.orders); const physical=orders.filter((o:any)=>o.items.some((i:any)=>i.product_type==='physical'));
+ return <main className="px-4 pt-4"><h1 className="font-bold text-xl">Track my orders 📦</h1>{physical.length===0?<p className="text-sm text-gray-500 mt-3">No physical orders yet. <Link href="/marketplace" className="text-nest-600">Shop physical goods →</Link></p>:physical.map((o:any)=><article key={o.id} className="bg-white rounded-2xl border p-4 mt-3"><b>{o.id}</b><p className="text-xs text-gray-500">Tracking: CNTRK-{o.id.slice(3)} · Carrier: Delhivery (demo)</p><div className="flex mt-3">{STEPS.map((s,i)=><div key={s} className="flex-1 text-center"><div className={`w-8 h-8 mx-auto rounded-full grid place-items-center text-white text-sm ${i<=1?'bg-nest-600':'bg-gray-300'}`}>{i+1}</div><p className="text-[11px] capitalize mt-1">{s}</p></div>)}</div><p className="text-xs text-gray-500 mt-2">Status: {o.status}. In production, sellers add the real tracking number in the Seller Dashboard and it appears here.</p></article>)}</main>; }

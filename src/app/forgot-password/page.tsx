@@ -1,0 +1,5 @@
+
+'use client';
+import { useState } from 'react'; import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
+export default function Forgot(){ const [email,setEmail]=useState(''); const [msg,setMsg]=useState('');
+ return <main className="px-4 pt-8"><h1 className="font-bold text-2xl">Reset password</h1><form className="space-y-3 mt-5" onSubmit={async e=>{e.preventDefault(); if(isSupabaseConfigured){ const sb=createClient(); const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo: location.origin+'/login'}); setMsg(error?error.message:'Reset link sent — check your inbox.'); } else setMsg('Demo mode: password reset needs Supabase. Connect it in .env.local first.');}}><label className="block text-sm">Email<input required type="email" value={email} onChange={e=>setEmail(e.target.value)} className="w-full border rounded-xl px-3 py-3 mt-1 bg-white"/></label>{msg&&<p className="text-sm text-green-700">{msg}</p>}<button className="w-full bg-nest-600 text-white font-semibold py-4 rounded-full">Send reset link</button></form></main>; }

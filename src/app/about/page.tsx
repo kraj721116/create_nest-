@@ -1,0 +1,2 @@
+import Link from "next/link";
+ export default function Page(){ return (<main className="px-4 pt-4"><h1 className="font-bold text-xl">About CreateNest</h1><p className="text-sm leading-relaxed mt-3">CreateNest is an original marketplace for handmade crafts and digital creations. Makers keep more of what they earn, buyers discover things made by real people — not factories. Every shop is reviewed, every product is approved, and every payment is verified before an order is marked paid.</p><Link href="/" className="text-nest-600 text-sm">Back home</Link></main>); }

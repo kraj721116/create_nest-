@@ -1,0 +1,2 @@
+import Link from "next/link";
+ export default function Page(){ return (<main className="px-4 pt-4"><h1 className="font-bold text-xl">Privacy Policy</h1><p className="text-sm leading-relaxed mt-3">CreateNest collects only what is needed to run your orders: name, email, address and order history. We never sell your data. Payment details are handled by the payment provider or verified manually by an admin — card numbers are never stored on CreateNest servers.</p><Link href="/" className="text-nest-600 text-sm">Back home</Link></main>); }

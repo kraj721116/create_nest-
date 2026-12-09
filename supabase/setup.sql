@@ -1,0 +1,4 @@
+-- CreateNest — complete setup: run 001_init.sql, then 002_rls.sql, then 003_storage.sql in order.
+-- See supabase/migrations/ for the full files. After SQL: create an admin by signing up, then in SQL Editor:
+--   update public.profiles set role='admin' where email='YOUR_EMAIL';
+-- Never set role from the client.
