@@ -2,6 +2,17 @@
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+// GET /api/admin/payments/verify — admin-only. Real payments awaiting verification
+// (status 'pending'), newest first. The admin UI lists these instead of hardcoded rows.
+export async function GET(){
+  try{
+    await requireRole('admin');
+    const admin = createAdminClient();
+    const { data, error } = await admin.from('payments').select('id,order_id,method,provider,amount,status,proof_url,created_at').eq('status','pending').order('created_at',{ascending:false});
+    if(error) throw error;
+    return NextResponse.json({payments: data||[]});
+  }catch(e:any){ return NextResponse.json({error:e.message||'Not authorized'},{status:403}); }
+}
 // POST /api/admin/payments/verify {payment_id, decision:'paid'|'rejected'}
 // Admin-only, server-side. Payment + order are updated TOGETHER — an order is never
 // marked paid without a verified payment, and never via the client.
