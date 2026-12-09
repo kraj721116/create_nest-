@@ -31,6 +31,16 @@ export default function Seller(){
  const [kycDocAadhaar,setKycDocAadhaar]=useState<KycDoc|null>(null);
  // Buyer–seller messages: unread count for the Messages card below.
  const [msgUnread,setMsgUnread]=useState(0);
+ // Orders & tracking + sales report (real mode only).
+ type SellerOrder = { id:string; buyer_email:string|null; total:number; status:string; payment_status:string; created_at:string; items:{product_title:string;qty:number;price:number;product_type:string}[]; shipment:{tracking_number:string|null;carrier:string|null;status:string;shipped_at:string|null;delivered_at:string|null}|null };
+ const [sellerOrders,setSellerOrders]=useState<SellerOrder[]>([]);
+ const [orderDrafts,setOrderDrafts]=useState<Record<string,{tracking:string;courier:string}>>({});
+ const [orderBusy,setOrderBusy]=useState(''); const [orderMsg,setOrderMsg]=useState(''); const [orderErr,setOrderErr]=useState('');
+ type SellerReport = { totals:{revenue:number;orderCount:number;paidOrderCount:number;unitsSold:number}; daily:{date:string;revenue:number;orders:number}[]; monthly:{month:string;revenue:number;orders:number}[]; topProducts:{title:string;revenue:number;qty:number}[] };
+ const [sellerReport,setSellerReport]=useState<SellerReport|null>(null);
+ // Per-product stock / price edit (real mode only).
+ const [editDrafts,setEditDrafts]=useState<Record<string,{stock:string;price:string}>>({});
+ const [editBusy,setEditBusy]=useState(''); const [editMsg,setEditMsg]=useState('');
  useEffect(()=>{ (async()=>{
    if(!isSupabaseConfigured){ setRealMode(false); setLoading(false); return; }
    const sb=createClient(); const { data:{user: sbUser} } = await sb.auth.getUser();
@@ -49,6 +59,15 @@ export default function Seller(){
      if(kycRes.kyc) setKyc(kycRes.kyc);
      const msgRes = await fetch('/api/messages').then(r=>r.json()).catch(()=>({unread_total:0}));
      if(typeof msgRes.unread_total==='number') setMsgUnread(msgRes.unread_total);
+     const ordRes = await fetch('/api/seller/orders').then(r=>r.json()).catch(()=>({orders:[]}));
+     if(Array.isArray(ordRes.orders)){
+       setSellerOrders(ordRes.orders);
+       const drafts: Record<string,{tracking:string;courier:string}> = {};
+       for(const o of ordRes.orders) drafts[o.id] = { tracking: o.shipment?.tracking_number||'', courier: o.shipment?.carrier||'' };
+       setOrderDrafts(drafts);
+     }
+     const repRes = await fetch('/api/seller/report').then(r=>r.json()).catch(()=>null);
+     if(repRes && repRes.totals) setSellerReport(repRes);
    }catch(e:any){ setErr(e.message||'Could not load your listings'); }
    setLoading(false);
  })(); },[]);
@@ -125,6 +144,45 @@ export default function Seller(){
  };
  const removePhoto = (id:string)=>{
    setPhotos(prev=>{ const p = prev.find(x=>x.id===id); if(p) URL.revokeObjectURL(p.preview); return prev.filter(x=>x.id!==id); });
+ };
+ const saveTracking = async (orderId:string, markShipped:boolean)=>{
+   const d = orderDrafts[orderId]||{tracking:'',courier:''};
+   setOrderMsg(''); setOrderErr('');
+   if(!d.tracking.trim()){ setOrderErr('Add a tracking number first.'); return; }
+   setOrderBusy(orderId);
+   try{
+     const res = await fetch('/api/seller/orders',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:orderId, tracking_number:d.tracking.trim(), courier_name:d.courier.trim()||undefined, status: markShipped ? 'shipped' : undefined})});
+     const data = await res.json();
+     if(!res.ok) throw new Error(data.error||'Could not save tracking');
+     setSellerOrders(prev=>prev.map(o=> o.id===orderId ? {...data.order, buyer_email:o.buyer_email, items:o.items, shipment:data.shipment} : o));
+     setOrderMsg(`✓ Tracking saved for order ${orderId.slice(0,8)}… — the buyer can now see it on the tracking page.`);
+   }catch(e:any){ setOrderErr(e.message||'Could not save tracking'); }
+   setOrderBusy('');
+ };
+ const markDelivered = async (orderId:string)=>{
+   setOrderMsg(''); setOrderErr(''); setOrderBusy(orderId);
+   try{
+     const res = await fetch('/api/seller/orders',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:orderId, status:'delivered'})});
+     const data = await res.json();
+     if(!res.ok) throw new Error(data.error||'Could not update order');
+     setSellerOrders(prev=>prev.map(o=> o.id===orderId ? {...data.order, buyer_email:o.buyer_email, items:o.items, shipment:data.shipment} : o));
+     setOrderMsg(`✓ Order ${orderId.slice(0,8)}… marked delivered.`);
+   }catch(e:any){ setOrderErr(e.message||'Could not update order'); }
+   setOrderBusy('');
+ };
+ const saveProductEdit = async (productId:string)=>{
+   const d = editDrafts[productId];
+   if(!d) return;
+   setEditMsg(''); setOrderErr('');
+   setEditBusy(productId);
+   try{
+     const res = await fetch(`/api/seller/products/${productId}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({stock:Number(d.stock), price:Number(d.price)})});
+     const data = await res.json();
+     if(!res.ok) throw new Error(data.error||'Could not update listing');
+     setRealProducts(prev=>prev.map(p=> p.id===productId ? {...p, stock:data.product.stock, price:data.product.price} : p));
+     setEditMsg(`✓ "${data.product.title}" updated — stock ${data.product.stock}, price ${money(data.product.price)}.`);
+   }catch(e:any){ setOrderErr(e.message||'Could not update listing'); }
+   setEditBusy('');
  };
  const submit = async (e:React.FormEvent)=>{
    e.preventDefault(); setMsg(''); setErr('');
@@ -222,5 +280,35 @@ export default function Seller(){
    <p className="text-xs text-gray-500 mt-1">Your own photos — no photo URLs. If an upload fails, the error is shown here and the listing is not published with a demo image.</p>
   </div>
   {msg&&<p className="text-sm text-green-700">{msg}</p>}{err&&<p className="text-sm text-red-600">{err}</p>}<button className="w-full bg-nest-600 text-white font-semibold py-3 rounded-full">Publish listing (pending approval)</button></form>
- <h2 className="font-bold mt-5">My listings</h2><div className="space-y-2 mt-2">{mine.length===0 && <p className="text-sm text-gray-500">No listings yet.</p>}{mine.map(p=><div key={p.id} className="bg-white rounded-2xl border p-3 flex justify-between items-center"><div><p className="text-sm font-medium">{p.title}</p><p className="text-xs text-gray-500">{money(p.price)} · {p.sales} sold · Stock {p.stock}</p></div><span className={`text-xs px-2 py-1 rounded-full ${p.status==='approved'?'bg-green-100 text-green-800':'bg-amber-100 text-amber-800'}`}>{p.status}</span></div>)}</div>
- <h2 className="font-bold mt-5">Orders to fulfil</h2><p className="text-sm text-gray-500 mt-1">When an order is Paid, add the tracking number here. (Demo: no paid orders yet — place an order, then ask an admin to verify it.)</p></main>; }
+ <h2 className="font-bold mt-5">My listings</h2><div className="space-y-2 mt-2">{mine.length===0 && <p className="text-sm text-gray-500">No listings yet.</p>}{mine.map(p=><div key={p.id} className="bg-white rounded-2xl border p-3"><div className="flex justify-between items-center"><div><p className="text-sm font-medium">{p.title}</p><p className="text-xs text-gray-500">{money(p.price)} · {p.sales} sold · Stock {p.stock}</p></div><span className={`text-xs px-2 py-1 rounded-full ${p.status==='approved'?'bg-green-100 text-green-800':'bg-amber-100 text-amber-800'}`}>{p.status}</span></div>{realMode && <div className="flex gap-2 mt-2 items-end"><label className="text-xs flex-1">Stock<input value={editDrafts[p.id]?.stock ?? String(p.stock)} onChange={e=>setEditDrafts(prev=>({...prev,[p.id]:{stock:e.target.value, price: editDrafts[p.id]?.price ?? String(p.price)}}))} inputMode="numeric" className="w-full border rounded-lg px-2 py-2 mt-1 text-sm"/></label><label className="text-xs flex-1">Price (₹)<input value={editDrafts[p.id]?.price ?? String(p.price)} onChange={e=>setEditDrafts(prev=>({...prev,[p.id]:{stock: editDrafts[p.id]?.stock ?? String(p.stock), price:e.target.value}}))} inputMode="decimal" className="w-full border rounded-lg px-2 py-2 mt-1 text-sm"/></label><button disabled={editBusy===p.id} onClick={()=>saveProductEdit(p.id)} className="text-xs bg-nest-600 text-white px-3 py-2 rounded-full disabled:opacity-50">{editBusy===p.id?'Saving…':'Save'}</button></div>}</div>)}</div>
+ {editMsg&&<p className="text-sm text-green-700 mt-2">{editMsg}</p>}
+ <h2 className="font-bold mt-5">Orders &amp; Tracking 📦</h2>
+ {realMode===false && <p className="text-sm text-gray-500 mt-1">Sign in to see your real orders and add tracking numbers.</p>}
+ {realMode && sellerOrders.length===0 && <p className="text-sm text-gray-500 mt-1">No orders yet — when a buyer pays for your product, it will appear here and you can add its tracking number.</p>}
+ {realMode && sellerOrders.map(o=><article key={o.id} className="bg-white rounded-2xl border p-4 mt-2">
+   <div className="flex justify-between items-start gap-2"><div><p className="text-sm font-medium">Order {o.id.slice(0,8)}…</p><p className="text-xs text-gray-500">{o.buyer_email||'Buyer'} · {new Date(o.created_at).toLocaleDateString()}</p></div><span className={`text-xs px-2 py-1 rounded-full ${o.status==='delivered'?'bg-emerald-100 text-emerald-800':o.status==='shipped'?'bg-indigo-100 text-indigo-800':o.status==='paid'||o.status==='processing'?'bg-blue-100 text-blue-800':'bg-amber-100 text-amber-800'}`}>{o.status.replace('_',' ')}</span></div>
+   {o.items.map((it,i)=><p key={i} className="text-sm mt-1">• {it.qty} × {it.product_title} — {money(it.price*it.qty)}</p>)}
+   <p className="text-sm font-bold mt-1">Total {money(o.total)} · Payment: {o.payment_status}</p>
+   {o.shipment?.tracking_number && <p className="text-xs text-gray-600 mt-1">Tracking: <b>{o.shipment.tracking_number}</b>{o.shipment.carrier?` · ${o.shipment.carrier}`:''}{o.shipment.shipped_at?` · shipped ${new Date(o.shipment.shipped_at).toLocaleDateString()}`:''}</p>}
+   {o.status==='pending_payment' && <p className="text-xs text-amber-700 mt-1">Not paid yet — add tracking only after the payment is verified.</p>}
+   <div className="grid grid-cols-2 gap-2 mt-2">
+     <label className="text-xs">Tracking number<input value={orderDrafts[o.id]?.tracking||''} onChange={e=>setOrderDrafts(prev=>({...prev,[o.id]:{tracking:e.target.value, courier: orderDrafts[o.id]?.courier||''}}))} placeholder="e.g. 1234567890" className="w-full border rounded-lg px-2 py-2 mt-1 text-sm"/></label>
+     <label className="text-xs">Courier<input value={orderDrafts[o.id]?.courier||''} onChange={e=>setOrderDrafts(prev=>({...prev,[o.id]:{tracking: orderDrafts[o.id]?.tracking||'', courier:e.target.value}}))} placeholder="Delhivery, DTDC, India Post…" className="w-full border rounded-lg px-2 py-2 mt-1 text-sm"/></label>
+   </div>
+   <div className="flex gap-2 mt-2">
+     <button disabled={orderBusy===o.id} onClick={()=>saveTracking(o.id, true)} className="text-xs bg-nest-600 text-white px-3 py-2 rounded-full disabled:opacity-50">{orderBusy===o.id?'Saving…':'Save tracking & mark shipped'}</button>
+     {o.status==='shipped' && <button disabled={orderBusy===o.id} onClick={()=>markDelivered(o.id)} className="text-xs border border-emerald-600 text-emerald-700 px-3 py-2 rounded-full disabled:opacity-50">Mark delivered</button>}
+   </div>
+ </article>)}
+ {orderMsg&&<p className="text-sm text-green-700 mt-2">{orderMsg}</p>}{orderErr&&<p className="text-sm text-red-600 mt-2">{orderErr}</p>}
+ <h2 className="font-bold mt-5">Sales report 📈</h2>
+ {realMode===false && <p className="text-sm text-gray-500 mt-1">Sign in to see your real sales report.</p>}
+ {realMode && sellerReport && <div>
+   <div className="grid grid-cols-3 gap-2 mt-2">{[[money(sellerReport.totals.revenue),'Revenue (paid orders)'],[sellerReport.totals.paidOrderCount,'Paid orders'],[sellerReport.totals.unitsSold,'Units sold']].map(([v,l])=><div key={l as string} className="bg-white rounded-2xl border p-3 text-center"><p className="font-bold text-sm">{v}</p><p className="text-[11px] text-gray-500">{l}</p></div>)}</div>
+   <h3 className="font-semibold text-sm mt-4">Last 30 days</h3>
+   {sellerReport.daily.filter(d=>d.orders>0).length===0 ? <p className="text-sm text-gray-500 mt-1">No paid sales in the last 30 days yet.</p> : <div className="space-y-1 mt-2">{sellerReport.daily.filter(d=>d.orders>0).map(d=><div key={d.date} className="bg-white rounded-xl border px-3 py-2 flex justify-between text-sm"><span>{d.date} · {d.orders} order{d.orders>1?'s':''}</span><b>{money(d.revenue)}</b></div>)}</div>}
+   <h3 className="font-semibold text-sm mt-4">Last 6 months</h3>
+   {sellerReport.monthly.filter(m=>m.orders>0).length===0 ? <p className="text-sm text-gray-500 mt-1">No paid sales in the last 6 months yet.</p> : <div className="space-y-1 mt-2">{sellerReport.monthly.filter(m=>m.orders>0).map(m=><div key={m.month} className="bg-white rounded-xl border px-3 py-2 flex justify-between text-sm"><span>{m.month} · {m.orders} order{m.orders>1?'s':''}</span><b>{money(m.revenue)}</b></div>)}</div>}
+   <h3 className="font-semibold text-sm mt-4">Top products</h3>
+   {sellerReport.topProducts.length===0 ? <p className="text-sm text-gray-500 mt-1">No paid sales yet.</p> : <div className="space-y-1 mt-2">{sellerReport.topProducts.map((p,i)=><div key={p.title} className="bg-white rounded-xl border px-3 py-2 flex justify-between text-sm"><span>{i+1}. {p.title} · {p.qty} sold</span><b>{money(p.revenue)}</b></div>)}</div>}
+ </div>}</main>; }
