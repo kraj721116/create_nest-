@@ -244,7 +244,7 @@ export default function Seller(){
    <p className="text-xs text-gray-500">🔒 Your documents are private — only you and the admin can see them. They are stored in a private bucket and never shown publicly.</p>
    {([['pan','PAN card photo',kycDocPan],['aadhaar','Aadhaar card photo',kycDocAadhaar]] as const).map(([docType,label,doc])=>(
    <div key={docType}>
-    <p className="text-sm">{label} {docType==='pan' ? (kyc.pan_document && <span className="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded-full">✓ Uploaded</span>) : (kyc.aadhaar_document && <span className="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded-full">✓ Uploaded</span>)}</p>
+    <p className="text-sm">{label} {docType==='pan' ? (kyc?.pan_document && <span className="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded-full">✓ Uploaded</span>) : (kyc?.aadhaar_document && <span className="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded-full">✓ Uploaded</span>)}</p>
     <label className="mt-1 flex items-center justify-center gap-2 border-2 border-dashed rounded-xl px-3 py-4 text-sm text-gray-600 cursor-pointer">
       📷 Upload {label.toLowerCase()} (JPEG, PNG or WebP, max 5 MB)
       <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e=>{ onKycDocFile(docType, e.target.files); e.target.value=''; }} />
