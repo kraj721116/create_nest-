@@ -16,7 +16,24 @@ export const useStore = create<State>()(persist((set,get)=>({
   setQty:(id,qty)=>set({cart: qty<=0? get().cart.filter(x=>x.productId!==id) : get().cart.map(x=>x.productId===id?{...x,qty}:x)}),
   clearCart:()=>set({cart:[]}),
   toggleWish:(id)=>set({wishlist: get().wishlist.includes(id)? get().wishlist.filter(x=>x!==id): [...get().wishlist,id]}),
-  setUser:(u)=>set({user:u}), logout:()=>set({user:null}),
+  setUser:(u)=>{
+    // Privacy: per-account data must never bleed into another account on the
+    // same device. A guest (null) signing in keeps their cart/wishlist (the
+    // normal shop-then-sign-in flow), but switching from one signed-in user
+    // to a different one wipes the previous account's orders, wishlist,
+    // addresses and reviews.
+    const cur=get().user;
+    if(cur && u && cur.id!==u.id) set({user:u, cart:[], wishlist:[], orders:[], addresses:[], reviews:{}});
+    else set({user:u});
+  },
+  logout:()=>{
+    // Privacy: sign-out must wipe ALL per-account state, not just the user.
+    // The store is persisted to localStorage; leaving orders (which carry
+    // delivery addresses + phone numbers), wishlist, cart or reviews behind
+    // would show the previous account's private data to whoever signs in
+    // next on the same phone/browser.
+    set({user:null, cart:[], wishlist:[], orders:[], addresses:[], reviews:{}});
+  },
   addOrder:(o)=>set({orders:[o,...get().orders]}),
   addReview:(pid,r)=>set({reviews:{...get().reviews,[pid]:[...(get().reviews[pid]||[]),r]}}),
 }),{name:'createnest-store', partialize:(s)=>({cart:s.cart,wishlist:s.wishlist,user:s.user,orders:s.orders,reviews:s.reviews} as any)}));

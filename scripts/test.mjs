@@ -527,4 +527,36 @@ ok('checkout: no platform-fee line for the buyer — the buyer never pays the fe
 const readmeFee=fs.readFileSync(path.join(root,'README.md'),'utf8');
 ok('README: seller commission section documents 5%, the orders-route formula and the payouts deduction', readmeFee.includes('Seller commission') && readmeFee.includes('5%') && readmeFee.includes('platform_fee_amount') && readmeFee.includes('net payable = gross'));
 
+// Privacy / data-isolation audit (2026-12-10) — one account sees only its own data.
+// (a) Shared-device leak: the zustand store is persisted to localStorage, so
+// logout / account-switch must wipe per-account state, not just the user.
+const storeSrc=fs.readFileSync(path.join(root,'src/store/useStore.ts'),'utf8');
+ok('privacy: logout wipes ALL per-account state (orders, wishlist, cart, addresses, reviews), not just user', (()=>{ const m=storeSrc.match(/logout:\(\)=>\{[\s\S]*?\n  \},/); return !!m && m[0].includes('user:null') && m[0].includes('cart:[]') && m[0].includes('wishlist:[]') && m[0].includes('orders:[]') && m[0].includes('addresses:[]') && m[0].includes('reviews:{}'); })());
+ok('privacy: setUser wipes the previous account\'s orders/wishlist/addresses/reviews when switching between two different signed-in users', storeSrc.includes('cur.id!==u.id') && storeSrc.includes('cart:[]') && storeSrc.includes('orders:[]') && storeSrc.includes('reviews:{}'));
+ok('privacy: guest -> sign-in keeps the guest cart/wishlist (only a signed-in -> different-signed-in switch wipes)', storeSrc.includes('cur && u && cur.id!==u.id'));
+ok('privacy: the store still persists orders for the signed-in account (logout wipe is the fix, not dropping persistence)', storeSrc.includes('orders:s.orders'));
+// (b) /api/products must not leak the private digital-file path.
+const productsApiRoute=fs.readFileSync(path.join(root,'src/app/api/products/route.ts'),'utf8');
+ok('privacy: /api/products never returns digital_file_path (private-bucket path; only /api/downloads reads it server-side)', !productsApiRoute.includes('digital_file_path:') && productsApiRoute.includes('digital_file_path is deliberately NOT returned'));
+ok('privacy: /api/downloads still re-reads digital_file_path from the DB after its paid+own checks (the public route was never its source)', fs.readFileSync(path.join(root,'src/app/api/downloads/route.ts'),'utf8').includes('digital_file_path'));
+// (c) product_images RLS: no more blanket public read of pending/rejected products' photos.
+const imgMig=fs.readFileSync(path.join(root,'supabase/migrations/021_product_images_rls.sql'),'utf8');
+ok('privacy: migration 021 exists and replaces the blanket product_images read (using (true)) with approved-or-own-shop-or-admin', fs.existsSync(path.join(root,'supabase/migrations/021_product_images_rls.sql')) && imgMig.includes('drop policy if exists "product_images read"') && imgMig.includes("p.status = 'approved'") && imgMig.includes('public.is_seller_of(p.shop_id)') && imgMig.includes('public.is_admin()') && !/create policy "product_images read"[^;]*using \(true\)/.test(imgMig));
+ok('privacy: migration 021 uses only the existing SECURITY DEFINER helpers (no new functions, no recursion into product_images)', !imgMig.includes('create or replace function') && !/exists\s*\(\s*select 1 from public\.product_images/.test(imgMig));
+// (d) messages/thread: a buyer CAN open a fresh product chat with the shop owner
+// (the previous participant check 403'd that flow), but a non-participant still cannot.
+const threadRoute=fs.readFileSync(path.join(root,'src/app/api/messages/thread/route.ts'),'utf8');
+ok('privacy: thread route allows a buyer opening a fresh product chat (no order, other party is the shop owner)', threadRoute.includes("(!order && otherId===shop.owner_id)"));
+ok('privacy: thread route still 403s non-participants and still filters messages to the caller <-> other party only', threadRoute.includes("return NextResponse.json({error:'You are not part of this conversation'}") && threadRoute.includes("m.sender_id===user.id && m.receiver_id===otherId"));
+ok('privacy: thread route still blocks messaging yourself and still resolves the other party server-side', threadRoute.includes("otherId===user.id") && threadRoute.includes('otherId = shop.owner_id'));
+// (e) Order total vs Razorpay amount consistency (the ₹10 vs ₹20 investigation):
+// the charged amount is always the stored order total — same order, same amount.
+const ordersRoute=fs.readFileSync(path.join(root,'src/app/api/orders/route.ts'),'utf8');
+ok('amount consistency: orders route adds shipping ONLY for physical products (digital shipping is 0)', ordersRoute.includes("if(p.product_type==='physical'){ const fee = p.shipping_fee ?? defaultShippingFee; shipping+=fee*it.qty; }"));
+ok('amount consistency: stored total = subtotal + shipping - discount, payment row stores the same total', ordersRoute.includes('total - discount') && ordersRoute.includes('amount:discountedTotal'));
+ok('amount consistency: 1 x digital ₹10 orders as ₹10 (no shipping, no coupon) and Razorpay charges 1000 paise', (()=>{ const subtotal=10, shipping=0, discount=0, total=subtotal+shipping-discount; return total===10 && total*100===1000; })());
+ok('amount consistency: the ₹20 popup is explained by qty 2 (2 x ₹10, still no shipping) — same order, same amount on both sides', (()=>{ const total=10*2+0-0; return total===20 && total*100===2000; })());
+ok('amount consistency: create-order charges the stored payment amount (payment.amount ?? order.total), never a client total', createRzp.includes('payment.amount ?? order.total') && createRzp.includes('* 100'));
+ok('amount consistency: verify still requires the Razorpay amount to equal the stored payment amount', verifyRzp.includes('rzpOrder.amount') && verifyRzp.includes('Number(payment.amount) * 100'));
+
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

@@ -47,7 +47,13 @@ export async function GET(req: Request){
         otherId = shop.owner_id;
       }
     }
-    const isParticipant = user.id===shop.owner_id || user.id===otherId || (order && order.buyer_id===user.id);
+    const isParticipant = user.id===shop.owner_id || user.id===otherId || (order && order.buyer_id===user.id) || (!order && otherId===shop.owner_id);
+// The last clause is a buyer opening a fresh product chat with the shop
+// owner (no order yet): by construction the conversation is (caller, shop
+// owner), so the caller IS a participant. The messages query below only
+// returns rows where the caller is sender or receiver, so this cannot
+// expose anyone else's conversation. Without it the "Message seller" button
+// on a product page 403'd for every buyer.
     if(!isParticipant && !isAdmin) return NextResponse.json({error:'You are not part of this conversation'},{status:403});
     if(otherId===user.id && !isAdmin) return NextResponse.json({error:'You cannot message yourself'},{status:400});
     let q = admin.from('messages').select('id,order_id,shop_id,product_id,sender_id,receiver_id,body,is_read,created_at').eq('shop_id',shopId);

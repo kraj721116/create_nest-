@@ -1,6 +1,7 @@
 // Coupon rules — shared by /api/coupons/validate and /api/orders so the rules
 // can never drift apart. The discount is ALWAYS computed server-side from the
-// real DB subtotal; the client only ever sends the coupon code.
+// real DB order total (subtotal + shipping, the same base both callers pass);
+// the client only ever sends the coupon code.
 
 export type CouponRow = {
   id: string; code: string; discount_type: 'percent' | 'fixed'; discount_value: number;

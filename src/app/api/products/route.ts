@@ -29,7 +29,12 @@ function mapProduct(row: any): Product {
     status: row.status,
     stock: Number(row.stock ?? 0),
     shipping_fee: Number(row.shipping_fee ?? 0),
-    digital_file_path: row.digital_file_path || null,
+    // NOTE: digital_file_path is deliberately NOT returned here. It is the
+    // private-bucket object path of the digital file and only the server-side
+    // /api/downloads route needs it (it re-reads it from the DB after
+    // checking the caller owns a paid order). The bucket is private, so the
+    // path alone cannot download anything, but internal storage layout has
+    // no business in a public API response.
     rating: Number(row.rating ?? 0),
     review_count: Number(row.review_count ?? 0),
     sales: Number(row.sales ?? 0),
