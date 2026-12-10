@@ -2,9 +2,10 @@
 -- Seller payout record-keeping. Money is NEVER moved by the app: the admin pays
 -- a seller by bank/UPI outside the app, then records the payout here (with the
 -- transaction reference) so both sides can see what is owed and what was paid.
--- Net payable = gross paid revenue − refunded amount − already paid out, floored
--- at 0. Platform fee is 0% — CreateNest charges sellers no platform fee, so the
--- fee shown everywhere is ₹0.
+-- Net payable = gross paid revenue − refunded amount − platform fee − already
+-- paid out, floored at 0. The platform fee was 0% when this migration was
+-- written; migration 020 sets it to 5% and src/lib/payouts.ts now deducts the
+-- stored per-order fee (see 020_platform_fee.sql).
 create table if not exists public.payouts (
   id uuid primary key default gen_random_uuid(),
   shop_id uuid not null references public.shops(id) on delete cascade,

@@ -294,11 +294,11 @@ export default function Admin(){
    <p className="text-[11px] text-gray-400">Suspending blocks a user from listing products, submitting KYC and opening the admin area. Roles can never be changed from here — only the owner is admin.</p>
  </div>}
  {tab==='payouts'&&<div className="mt-3 space-y-3">
-   <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">Payouts are recorded here only — pay the seller by bank/UPI first, then record it here with the transaction reference. This page never moves money. Platform fee is 0% — CreateNest charges sellers no platform fee, so net payable is gross paid revenue minus refunds minus what was already paid out.</p>
+   <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">Payouts are recorded here only — pay the seller by bank/UPI first, then record it here with the transaction reference. This page never moves money. Platform fee is 5% of each paid sale, deducted from the seller&apos;s payout (the buyer total never changes) — net payable is gross paid revenue minus refunds minus platform fee minus what was already paid out.</p>
    {payoutShops.length===0 && !loading && <p className="text-sm text-gray-500">No shops yet.</p>}
    <div className="overflow-x-auto"><div className="bg-white rounded-2xl border min-w-[560px]">{payoutShops.map(s=><div key={s.shop_id} className="px-3 py-3 border-b last:border-b-0">
      <div className="flex justify-between items-start gap-2"><div className="min-w-0"><p className="text-sm font-medium">{s.shop_name}</p><p className="text-xs text-gray-500">{s.owner_email||'—'} · {s.paid_order_count} paid order{s.paid_order_count!==1?'s':''}{s.pending_order_count>0?` · ${s.pending_order_count} awaiting payment`:''}</p></div><p className="font-bold text-sm shrink-0">{money(s.net_payable)}</p></div>
-     <p className="text-xs text-gray-500 mt-1">Gross {money(s.gross)} − Refunded {money(s.refunded)} − Platform fee {money(s.platform_fee)} − Already paid {money(s.paid_out)}{s.pending_payouts>0?` · ${money(s.pending_payouts)} pending`:''} = Net payable {money(s.net_payable)}</p>
+     <p className="text-xs text-gray-500 mt-1">Gross {money(s.gross)} − Refunded {money(s.refunded)} − Platform fee ({s.platform_fee_percent}%) {money(s.platform_fee)} − Already paid {money(s.paid_out)}{s.pending_payouts>0?` · ${money(s.pending_payouts)} pending`:''} = Net payable {money(s.net_payable)}</p>
      <button disabled={s.net_payable<=0} onClick={()=>{ setPayShopId(s.shop_id); setPayAmount(String(s.net_payable)); }} className="mt-2 text-xs bg-nest-600 text-white px-3 py-2 rounded-full disabled:opacity-50">Record payout</button>
    </div>)}</div></div>
    {payShopId && <div className="bg-white rounded-2xl border p-3 space-y-2">
@@ -325,7 +325,7 @@ export default function Admin(){
      <label className="block text-xs text-gray-500">Free delivery above (₹) — 0 means no free-delivery threshold<input value={stFree} onChange={e=>setStFree(e.target.value)} inputMode="decimal" className="w-full border rounded-full px-3 py-2 text-sm mt-1 text-gray-900 bg-white" /></label>
      <label className="block text-xs text-gray-500">Minimum order (₹) — 0 means no minimum; orders below it are refused at checkout<input value={stMin} onChange={e=>setStMin(e.target.value)} inputMode="decimal" className="w-full border rounded-full px-3 py-2 text-sm mt-1 text-gray-900 bg-white" /></label>
      <label className="block text-xs text-gray-500">Platform fee %<input value={stFee} onChange={e=>setStFee(e.target.value)} inputMode="decimal" className="w-full border rounded-full px-3 py-2 text-sm mt-1 text-gray-900 bg-white" /></label>
-     <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">Platform fee is stored only — it is currently 0 and changing it does not affect any order total yet. CreateNest charges sellers no platform fee.</p>
+     <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">Platform fee IS charged: {stFee}% of each sale (after discount) is recorded on the order and deducted from the seller&apos;s payout — the buyer total never changes. Changing this affects new orders only; past orders keep the rate stored on them.</p>
      <button onClick={saveSettings} className="bg-nest-600 text-white text-sm px-4 py-2.5 rounded-full w-full">Save settings</button>
    </div>
  </div>}

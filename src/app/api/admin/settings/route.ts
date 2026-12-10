@@ -5,8 +5,9 @@ import { getPlatformSettings, validateSetting } from '@/lib/settings';
 
 // GET /api/admin/settings — admin-only. All settings as key/value pairs.
 // PATCH {settings: {key: value}} — admin-only. Validates every key/value;
-// unknown keys are rejected with 400. platform_fee_percent is stored only —
-// changing it never affects an order total (see src/app/api/orders/route.ts).
+// unknown keys are rejected with 400. Changing platform_fee_percent changes
+// the fee recorded on NEW orders only (see src/app/api/orders/route.ts);
+// the buyer total never changes and past orders keep their stored rate.
 export async function GET() {
   try {
     await requireRole('admin');

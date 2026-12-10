@@ -1,9 +1,10 @@
 // Shared seller-payout math (server only) — used by /api/admin/payouts and
 // /api/seller/payouts so both sides always agree on the same numbers.
 //
-// Net payable = gross paid revenue − refunded amount − already paid out,
-// floored at 0. Platform fee is 0% — CreateNest charges sellers no platform
-// fee, so the fee is always ₹0 and is shown as such.
+// Net payable = gross paid revenue − refunded amount − platform fee − already
+// paid out, floored at 0. The platform fee is a seller-borne commission
+// (5% since migration 020): the buyer total never changes, Razorpay charges
+// the buyer total, and the fee is deducted from what the seller is paid.
 //
 // Gross revenue counts order_items of the shop on orders whose payment_status
 // is 'paid' (same definition as the seller sales report). Refunds are recorded
@@ -11,7 +12,15 @@
 // its shops in proportion to each shop's item total on that order. Only
 // refunds with status 'approved' or 'refunded' count — a merely 'requested'
 // refund has not been agreed yet, and a 'rejected' one is never paid back.
-export const PLATFORM_FEE_PERCENT = 0;
+//
+// The fee comes from the per-order platform_fee_amount stored at checkout
+// (never recomputed from today's percent — past orders keep the rate in force
+// when they were placed). A multi-shop order's fee is split across its shops
+// in the same item-share proportion as refunds, and it shrinks in proportion
+// to any approved/refunded refund on that order: a fully-refunded order
+// contributes ₹0 fee. The summary's platform_fee_percent is the percent in
+// force right now (from platform settings, display only).
+import { getNumberSetting, getPlatformSettings } from './settings';
 
 export type ShopPayoutSummary = {
   shop_id: string;
@@ -32,6 +41,8 @@ export type ShopPayoutSummary = {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export async function computePayoutSummaries(admin: any): Promise<ShopPayoutSummary[]> {
+  const settings = await getPlatformSettings(admin);
+  const feePercent = getNumberSetting(settings, 'platform_fee_percent');
   const { data: shops } = await admin.from('shops').select('id,name,owner_id').order('name');
   const shopList: any[] = shops || [];
   const ownerIds = [...new Set(shopList.map((s: any) => s.owner_id))];
@@ -41,12 +52,13 @@ export async function computePayoutSummaries(admin: any): Promise<ShopPayoutSumm
     for (const p of (profiles || [])) emailById[p.id] = p.email;
   }
   const { data: items } = await admin.from('order_items').select('order_id,shop_id,price,qty');
-  const { data: orders } = await admin.from('orders').select('id,payment_status,status');
+  const { data: orders } = await admin.from('orders').select('id,payment_status,status,platform_fee_amount');
   const { data: refunds } = await admin.from('refunds').select('order_id,amount,status').in('status', ['approved', 'refunded']);
   const { data: payouts } = await admin.from('payouts').select('shop_id,amount,status');
 
   const orderById: Record<string, { payment_status: string; status: string }> = {};
-  for (const o of (orders || [])) orderById[o.id] = { payment_status: o.payment_status, status: o.status };
+  const orderFee: Record<string, number> = {};
+  for (const o of (orders || [])) { orderById[o.id] = { payment_status: o.payment_status, status: o.status }; orderFee[o.id] = Number(o.platform_fee_amount || 0); }
 
   // Per-order item totals (all shops) and per-shop-per-order item totals.
   const orderItemTotal: Record<string, number> = {};
@@ -88,6 +100,27 @@ export async function computePayoutSummaries(admin: any): Promise<ShopPayoutSumm
     }
   }
 
+  // Platform fee, from the per-order amount stored at checkout, split across
+  // the order's shops by item share (same proportion as refunds) and shrunk
+  // in proportion to any approved/refunded refund on that order: a
+  // fully-refunded order contributes ₹0 fee. Orders placed before the fee
+  // existed store ₹0, so they contribute nothing.
+  const refundTotalByOrder: Record<string, number> = {};
+  for (const r of (refunds || [])) refundTotalByOrder[r.order_id] = (refundTotalByOrder[r.order_id] || 0) + Number(r.amount || 0);
+  const fee: Record<string, number> = {};
+  for (const key of Object.keys(shopItemByOrder)) {
+    const [sid, oid] = key.split(':');
+    const o = orderById[oid];
+    if (!o || o.payment_status !== 'paid') continue;
+    const storedFee = orderFee[oid] || 0;
+    if (storedFee <= 0) continue;
+    const total = orderItemTotal[oid] || 0;
+    if (total <= 0) continue;
+    const share = shopItemByOrder[key] / total;
+    const kept = Math.max(0, 1 - (refundTotalByOrder[oid] || 0) / total);
+    fee[sid] = (fee[sid] || 0) + storedFee * share * kept;
+  }
+
   const paidOut: Record<string, number> = {};
   const pendingPayouts: Record<string, number> = {};
   for (const p of (payouts || [])) {
@@ -98,6 +131,7 @@ export async function computePayoutSummaries(admin: any): Promise<ShopPayoutSumm
   return shopList.map((s: any) => {
     const g = r2(gross[s.id] || 0);
     const ref = r2(refunded[s.id] || 0);
+    const f = r2(fee[s.id] || 0);
     const paid = r2(paidOut[s.id] || 0);
     const pend = r2(pendingPayouts[s.id] || 0);
     return {
@@ -107,11 +141,11 @@ export async function computePayoutSummaries(admin: any): Promise<ShopPayoutSumm
       owner_email: emailById[s.owner_id] ?? null,
       gross: g,
       refunded: ref,
-      platform_fee: 0,
-      platform_fee_percent: PLATFORM_FEE_PERCENT,
+      platform_fee: f,
+      platform_fee_percent: feePercent,
       paid_out: paid,
       pending_payouts: pend,
-      net_payable: Math.max(0, r2(g - ref - paid)),
+      net_payable: Math.max(0, r2(g - ref - f - paid)),
       paid_order_count: paidOrders[s.id]?.size || 0,
       pending_order_count: pendingOrders[s.id]?.size || 0,
     };

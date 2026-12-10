@@ -32,8 +32,7 @@ export async function POST(req: Request){
     const defaultShippingFee = getNumberSetting(settings, 'default_shipping_fee');
     const freeAbove = getNumberSetting(settings, 'free_delivery_above');
     const minOrder = getNumberSetting(settings, 'min_order_amount');
-    // NOTE: platform_fee_percent is stored for future use only and is NEVER
-    // applied to an order total here — CreateNest charges no platform fee yet.
+    const feePercent = getNumberSetting(settings, 'platform_fee_percent');
     let subtotal=0; let shipping=0; const rows=[];
     for(const it of items){ const p=products?.find(x=>x.id===it.product_id); if(!p) return NextResponse.json({error:`Product ${it.product_id} unavailable`},{status:400}); if(p.product_type==='physical'&&p.stock<it.qty) return NextResponse.json({error:`${clean(p.title)} is out of stock`},{status:400}); subtotal+=p.price*it.qty; if(p.product_type==='physical'){ const fee = p.shipping_fee ?? defaultShippingFee; shipping+=fee*it.qty; } rows.push({product_id:p.id,shop_id:p.shop_id,product_title:p.title,price:p.price,qty:it.qty,product_type:p.product_type}); }
     // Minimum order is enforced on the subtotal (before shipping/discount).
@@ -54,6 +53,12 @@ export async function POST(req: Request){
       couponCode = result.coupon.code; discount = result.discount; couponId = result.coupon.id;
     }
     const discountedTotal = Math.max(0, Math.round((total - discount) * 100) / 100);
+    // Platform fee (seller-borne commission): computed server-side from DB
+    // values only — the percent in force right now, on (subtotal − discount),
+    // rounded to whole rupees. It is RECORDED on the order and later deducted
+    // from the seller's payout; it is NEVER added to the buyer total and
+    // Razorpay always charges the discounted total, never the fee.
+    const platformFee = Math.max(0, Math.round((subtotal - discount) * feePercent / 100));
     // Buyer GSTIN (optional, for a business invoice): validate the format
     // server-side; an invalid GSTIN is rejected, never stored half-cleaned.
     let buyerGstin: string|null = null;
@@ -74,7 +79,7 @@ export async function POST(req: Request){
         if(addrRow) shippingAddressId = addrRow.id;
       }catch{ /* address is invoice-only: a failed save never blocks the order */ }
     }
-    const { data: order, error: oErr } = await sb.from('orders').insert({buyer_id:user.id,shipping_address_id:shippingAddressId,total:discountedTotal,coupon_code:couponCode,discount_amount:discount,buyer_gstin:buyerGstin,status:'pending_payment',payment_status:'pending'}).select().single();
+    const { data: order, error: oErr } = await sb.from('orders').insert({buyer_id:user.id,shipping_address_id:shippingAddressId,total:discountedTotal,coupon_code:couponCode,discount_amount:discount,platform_fee_amount:platformFee,platform_fee_percent:feePercent,buyer_gstin:buyerGstin,status:'pending_payment',payment_status:'pending'}).select().single();
     if(oErr) throw oErr;
     const { error: iErr } = await sb.from('order_items').insert(rows.map(r=>({...r,order_id:order.id})));
     if(iErr) throw iErr;

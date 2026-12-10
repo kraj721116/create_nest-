@@ -35,6 +35,11 @@ In-app notifications work out of the box — no setup needed. When an order is p
   3. Vercel → your project → Settings → Environment Variables → add `RESEND_API_KEY` (the key) and `NOTIFICATIONS_FROM_EMAIL` (e.g. `CreateNest <orders@yourdomain.com>` — must be an address Resend lets you send from).
   4. Redeploy in Vercel. New order events will now email the buyer as well as notify them in-app.
 
+## Seller commission (5% platform fee)
+- CreateNest keeps a **5% commission on each paid sale**, deducted from the **seller's** payout — the buyer total never changes. On a ₹500 sale, ₹25 is the owner's and ₹475 is the seller's. There is no listing fee and no monthly fee; Razorpay's standard processing charges still apply on the buyer payment.
+- How it works: `POST /api/orders` reads `platform_fee_percent` from platform settings (migration 020 sets it to 5) and records `platform_fee_amount = round((subtotal − discount) × percent / 100)` in whole rupees on the order. Razorpay always charges the discounted buyer total. `src/lib/payouts.ts` then computes net payable = gross − refunds − platform fee − already paid out (floored at 0); a multi-shop order's fee is split by item share and shrinks with refunds (a fully-refunded order contributes ₹0 fee). Old orders keep fee ₹0.
+- The fee is recorded only — no money moves in the app. The owner keeps the fee from the Razorpay settlement and pays sellers the net payable (Admin → Payouts), recording each payout with its transaction reference.
+
 ## Live courier tracking (Delhivery)
 - Sellers add a tracking number + courier per order (`/seller` → Orders & Tracking). Buyers see it on `/tracking`, and when the courier is **Delhivery** the page also fetches the **live status** (current status, location, scan history) from Delhivery's tracking API: `GET https://track.delhivery.com/api/v1/packages/json/?token=<TOKEN>&waybill=<AWB>&verbose=2` (header `Authorization: Token <TOKEN>`).
 - **Live tracking is OFF until a Delhivery API token is configured.** Without it, the page honestly shows the stored tracking number + a link to the courier's website — it never invents a status.

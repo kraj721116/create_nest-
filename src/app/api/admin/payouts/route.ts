@@ -4,8 +4,9 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { computePayoutSummaries } from '@/lib/payouts';
 
 // GET /api/admin/payouts — admin-only. Per-shop payout report computed from real
-// rows only (gross paid revenue − refunds − already paid out = net payable,
-// platform fee ₹0) plus the full payout history, newest first.
+// rows only (gross paid revenue − refunds − platform fee − already paid out =
+// net payable, platform fee is the seller-borne commission stored per order)
+// plus the full payout history, newest first.
 // This route moves NO money — it only reports and records.
 export async function GET(){
   try{

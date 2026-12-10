@@ -39,6 +39,7 @@ export default function Footer(){
         <span>🇮🇳 India</span><span>© 2026 {siteName}</span>
         <Link href="/terms" className="hover:text-nest-600">Terms of Use</Link>
         <Link href="/privacy" className="hover:text-nest-600">Privacy</Link>
+        <Link href="/shipping" className="hover:text-nest-600">Shipping policy</Link>
         <Link href="/refund" className="hover:text-nest-600">Refund policy</Link>
       </div>
     </div>

@@ -1,8 +1,10 @@
 // Platform settings — shared server-side helpers.
 // The table (001_init.sql) stores one row per key with a jsonb scalar value
 // (a string or a number). Defaults live here AND are seeded by migration 015;
-// the code never invents a fee — platform_fee_percent is 0 and is stored
-// only, never charged to any order.
+// the live value comes from the table. platform_fee_percent is the
+// seller-borne commission (5% since migration 020): /api/orders records it on
+// each new order and src/lib/payouts.ts deducts it from the seller's payout.
+// The buyer total never changes — the fee is never added to what a buyer pays.
 export const SETTING_KEYS = ['site_name','support_email','default_shipping_fee','free_delivery_above','min_order_amount','platform_fee_percent'] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 export const SETTING_DEFAULTS: Record<SettingKey, string> = {

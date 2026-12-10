@@ -4,7 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { computeShopPayout } from '@/lib/payouts';
 
 // GET /api/seller/payouts — seller-only. The caller's own shop payout summary
-// (gross, refunded, already paid, net payable — platform fee ₹0) + their own
+// (gross, refunded, platform fee deducted, already paid, net payable) + their own
 // payout history, newest first. No other shop's numbers are ever returned.
 export async function GET(){
   try{

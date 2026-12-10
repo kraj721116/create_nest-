@@ -12,7 +12,7 @@ const WELCOME = [
   { title: 'Get after your first sale!', text: 'Orders, payouts and buyer messages land in one place — your seller dashboard.' },
 ];
 const FAQS: [string, string][] = [
-  ['How do fees work on CreateNest?', 'CreateNest charges no listing fee and no monthly fee. When a buyer pays by UPI or card through Razorpay, Razorpay\u2019s standard payment-processing charges apply and the rest is yours.'],
+  ['How do fees work on CreateNest?', 'CreateNest charges no listing fee and no monthly fee. On each sale, CreateNest keeps a 5% commission — on a ₹500 sale, ₹25 is CreateNest\u2019s and ₹475 is yours, deducted from your payout. When a buyer pays by UPI or card through Razorpay, Razorpay\u2019s standard payment-processing charges apply and the rest is yours.'],
   ['How do I get paid?', 'Buyers pay securely through Razorpay (UPI, cards and more). Once a payment is verified, the order is marked paid and the money is settled to your linked bank account through Razorpay.'],
   ['What can I sell on CreateNest?', 'Handmade and hand-designed goods you made yourself, plus digital products you created — art, templates, e-books, fonts and printables. Everything listed must be your own work.'],
   ['Do my listings need approval?', 'Yes. Every new product starts as pending and an admin reviews it before it goes live. That keeps the marketplace free of resold or copied goods.'],
@@ -60,6 +60,7 @@ export default function Sell(){
       <ul className="mt-3 space-y-2 text-[15px]">
         <li className="bg-white rounded-2xl border border-orange-100 p-4">✓ <b>No listing fee</b> — putting a product up costs nothing.</li>
         <li className="bg-white rounded-2xl border border-orange-100 p-4">✓ <b>No monthly fee</b> — CreateNest charges no subscription.</li>
+        <li className="bg-white rounded-2xl border border-orange-100 p-4">✓ <b>5% commission per sale</b> — on a ₹500 sale, ₹25 is CreateNest&apos;s and ₹475 is yours, deducted from your payout. The buyer pays the same price either way.</li>
         <li className="bg-white rounded-2xl border border-orange-100 p-4">✓ <b>Secure payments</b> — buyers pay through Razorpay (UPI, cards); Razorpay&rsquo;s standard processing charges apply.</li>
         <li className="bg-white rounded-2xl border border-orange-100 p-4">✓ <b>Automatic payouts</b> — verified payments settle to your bank account via Razorpay.</li>
       </ul>
